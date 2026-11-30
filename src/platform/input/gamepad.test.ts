@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   choiceFromGamepad,
   confirmPressedFromGamepad,
-  exitComboPressedFromGamepad,
   directionFromGamepad,
+  exitComboPressedFromGamepad,
+  isPartialExitFallbackFromGamepad,
   type GamepadLike,
 } from './gamepad';
 
@@ -49,6 +50,14 @@ describe('directionFromGamepad', () => {
     const minimal: GamepadLike = { axes: [], buttons: [] };
     expect(directionFromGamepad(minimal)).toEqual({ dx: 0, dy: 0 });
   });
+
+  it('aktive Exit-Kombination (0+1 oder 8+9) liefert neutral {0, 0}', () => {
+    expect(directionFromGamepad(pad({ pressed: [0, 1] }))).toEqual({ dx: 0, dy: 0 });
+    expect(directionFromGamepad(pad({ axes: [0.9, -0.9], pressed: [8, 9] }))).toEqual({
+      dx: 0,
+      dy: 0,
+    });
+  });
 });
 
 describe('choiceFromGamepad', () => {
@@ -78,6 +87,12 @@ describe('choiceFromGamepad', () => {
     expect(choiceFromGamepad(pad({ pressed: [1, 0] }))).toBeNull();
     expect(choiceFromGamepad(pad({ pressed: [14, 15] }))).toBeNull();
   });
+
+  it('System-Exit-Buttons (8 oder 9 allein sowie 8+9) liefern null', () => {
+    expect(choiceFromGamepad(pad({ pressed: [8] }))).toBeNull();
+    expect(choiceFromGamepad(pad({ pressed: [9] }))).toBeNull();
+    expect(choiceFromGamepad(pad({ axes: [-0.9, 0], pressed: [8, 9] }))).toBeNull();
+  });
 });
 
 describe('confirmPressedFromGamepad', () => {
@@ -85,11 +100,19 @@ describe('confirmPressedFromGamepad', () => {
     expect(confirmPressedFromGamepad(pad())).toBe(false);
   });
 
-  it('jeder der vier Arcade-Buttons (0-3) bestätigt', () => {
+  it('jeder der vier Arcade-Buttons (0-3) bestätigt einzeln', () => {
     expect(confirmPressedFromGamepad(pad({ pressed: [0] }))).toBe(true);
     expect(confirmPressedFromGamepad(pad({ pressed: [1] }))).toBe(true);
     expect(confirmPressedFromGamepad(pad({ pressed: [2] }))).toBe(true);
     expect(confirmPressedFromGamepad(pad({ pressed: [3] }))).toBe(true);
+  });
+
+  it('Exit-Kombination (0+1 oder 8+9) bestätigt niemals', () => {
+    expect(confirmPressedFromGamepad(pad({ pressed: [0, 1] }))).toBe(false);
+    expect(confirmPressedFromGamepad(pad({ pressed: [8] }))).toBe(false);
+    expect(confirmPressedFromGamepad(pad({ pressed: [9] }))).toBe(false);
+    expect(confirmPressedFromGamepad(pad({ pressed: [8, 9] }))).toBe(false);
+    expect(confirmPressedFromGamepad(pad({ pressed: [0, 8, 9] }))).toBe(false);
   });
 
   it('D-Pad allein bestätigt nicht', () => {
@@ -102,26 +125,44 @@ describe('confirmPressedFromGamepad', () => {
   });
 });
 
-describe("exitComboPressedFromGamepad", () => {
-  it("neutral -> false", () => {
+describe('exitComboPressedFromGamepad', () => {
+  it('neutral -> false', () => {
     expect(exitComboPressedFromGamepad(pad())).toBe(false);
   });
 
-  it("nur Button 0 oder nur Button 1 gedrückt -> false", () => {
+  it('nur ein einzelner Exit-Button (0, 1, 8 oder 9) -> false', () => {
     expect(exitComboPressedFromGamepad(pad({ pressed: [0] }))).toBe(false);
     expect(exitComboPressedFromGamepad(pad({ pressed: [1] }))).toBe(false);
+    expect(exitComboPressedFromGamepad(pad({ pressed: [8] }))).toBe(false);
+    expect(exitComboPressedFromGamepad(pad({ pressed: [9] }))).toBe(false);
   });
 
-  it("Buttons 0 und 1 gleichzeitig gedrückt -> true", () => {
+  it('Buttons 0 und 1 gleichzeitig gedrückt -> true', () => {
     expect(exitComboPressedFromGamepad(pad({ pressed: [0, 1] }))).toBe(true);
   });
 
-  it("weitere Buttons gedrückt stören die 0+1-Kombination nicht", () => {
-    expect(exitComboPressedFromGamepad(pad({ pressed: [0, 1, 2] }))).toBe(true);
+  it('dedizierte System-Buttons Select & Start (8 & 9) gleichzeitig gedrückt -> true', () => {
+    expect(exitComboPressedFromGamepad(pad({ pressed: [8, 9] }))).toBe(true);
   });
 
-  it("fehlende Buttons crashen nicht", () => {
+  it('weitere Buttons gedrückt stören die Kombination nicht', () => {
+    expect(exitComboPressedFromGamepad(pad({ pressed: [0, 1, 2] }))).toBe(true);
+    expect(exitComboPressedFromGamepad(pad({ pressed: [8, 9, 2] }))).toBe(true);
+  });
+
+  it('fehlende Buttons crashen nicht', () => {
     const minimal: GamepadLike = { axes: [], buttons: [] };
     expect(exitComboPressedFromGamepad(minimal)).toBe(false);
+  });
+});
+
+describe('isPartialExitFallbackFromGamepad', () => {
+  it('nur true, wenn genau einer von Button 0 oder 1 gedrückt ist', () => {
+    expect(isPartialExitFallbackFromGamepad(pad())).toBe(false);
+    expect(isPartialExitFallbackFromGamepad(pad({ pressed: [0] }))).toBe(true);
+    expect(isPartialExitFallbackFromGamepad(pad({ pressed: [1] }))).toBe(true);
+    expect(isPartialExitFallbackFromGamepad(pad({ pressed: [0, 1] }))).toBe(false);
+    expect(isPartialExitFallbackFromGamepad(pad({ pressed: [2] }))).toBe(false);
+    expect(isPartialExitFallbackFromGamepad(pad({ pressed: [8, 9] }))).toBe(false);
   });
 });

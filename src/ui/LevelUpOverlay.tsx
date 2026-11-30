@@ -1,9 +1,10 @@
 import ParticleBurst from './ParticleBurst';
 
 /**
- * Level-Up-Feier (Plan §6.3 „Level-Up-Belohnungen"): kurzes, nicht
- * interaktives Overlay — pointer-events-none, blockiert also weder Eingabe
- * noch Trial-Ablauf (wissenschaftliche Trial-Struktur bleibt unberührt).
+ * Level-Up-Feier (Plan §6.3 „Level-Up-Belohnungen"): kompaktes, nicht-
+ * verdeckendes Top-Banner (pointer-events-none) oberhalb der zentralen
+ * Stimulus-/Arena-Fläche — verdeckt weder Farmer/Discrimination-Stimuli noch
+ * die ArenaWorld und blockiert weder Eingabe noch Trial-Ablauf.
  */
 export interface LevelUpOverlayProps {
   level: number;
@@ -13,12 +14,20 @@ export interface LevelUpOverlayProps {
 export default function LevelUpOverlay({ level, visible }: LevelUpOverlayProps) {
   if (!visible) return null;
   return (
-    <div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center">
-      <div className="relative animate-pop bg-white/95 rounded-3xl px-12 py-8 shadow-2xl border-4 border-amber-300 text-center">
-        <ParticleBurst className="absolute inset-0" count={14} radius={140} />
-        <div className="text-6xl mb-2">🎉</div>
-        <div className="text-4xl font-extrabold text-amber-500">Level {level}!</div>
-        <div className="text-xl text-slate-500 mt-1 font-medium">Weiter so!</div>
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none fixed inset-x-0 top-16 sm:top-20 z-[60] flex justify-center px-4"
+    >
+      <div className="relative animate-pop bg-white/90 backdrop-blur-sm rounded-full px-6 py-2.5 shadow-lg border-2 border-amber-300 flex items-center gap-3">
+        <ParticleBurst className="absolute inset-0" count={10} radius={90} />
+        <span className="text-2xl" aria-hidden="true">
+          🎉
+        </span>
+        <span className="text-xl font-extrabold text-amber-500 whitespace-nowrap">
+          Level {level}!
+        </span>
+        <span className="text-sm text-slate-500 font-semibold whitespace-nowrap">Weiter so!</span>
       </div>
     </div>
   );

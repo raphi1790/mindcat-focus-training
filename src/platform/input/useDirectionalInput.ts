@@ -69,6 +69,13 @@ export function useDirectionalInput(
     const isArrowKey = (key: string): key is ArrowKey =>
       (ARROW_KEYS as readonly string[]).includes(key);
 
+    const resetKeys = () => {
+      for (const key of ARROW_KEYS) {
+        keys.current[key] = false;
+      }
+      lastMoveTime.current = 0;
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isArrowKey(e.key)) {
         e.preventDefault(); // Scrollen verhindern
@@ -83,6 +90,8 @@ export function useDirectionalInput(
 
     window.addEventListener('keydown', handleKeyDown, { passive: false });
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', resetKeys);
+    document.addEventListener('visibilitychange', resetKeys);
 
     let rafId: number;
     const loop = (time: number) => {
@@ -119,7 +128,10 @@ export function useDirectionalInput(
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', resetKeys);
+      document.removeEventListener('visibilitychange', resetKeys);
       cancelAnimationFrame(rafId);
+      resetKeys();
     };
   }, [repeatDelayMs, mode]);
 }

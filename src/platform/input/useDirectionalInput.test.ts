@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { resolveDirection } from './useDirectionalInput';
+// @vitest-environment jsdom
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveDirection, useDirectionalInput } from './useDirectionalInput';
 
 describe('resolveDirection (AP4/Befund E: 4-way für Maze)', () => {
   it('8-way (Standard) lässt Diagonalen unverändert durch', () => {
@@ -30,5 +32,80 @@ describe('resolveDirection (AP4/Befund E: 4-way für Maze)', () => {
   it('normalisiert Beträge > 1 auf ±1 (Sign)', () => {
     expect(resolveDirection(5, 0, '4-way')).toEqual({ dx: 1, dy: 0 });
     expect(resolveDirection(-3, 3, '8-way')).toEqual({ dx: -1, dy: 1 });
+  });
+});
+
+describe('useDirectionalInput — Blur & Visibility-Reset', () => {
+  let rafQueue: FrameRequestCallback[] = [];
+
+  function flushRaf(time: number) {
+    const queue = rafQueue;
+    rafQueue = [];
+    for (const cb of queue) cb(time);
+  }
+
+  beforeEach(() => {
+    rafQueue = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    Object.defineProperty(navigator, 'getGamepads', {
+      value: () => [],
+      configurable: true,
+      writable: true,
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('stoppt gehaltene Pfeiltaste sofort bei window blur und setzt Repeat-Intervall zurück', () => {
+    const onMove = vi.fn();
+    renderHook(() => useDirectionalInput(onMove, { repeatDelayMs: 200 }));
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+      flushRaf(250);
+    });
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(onMove).toHaveBeenLastCalledWith({ dx: 1, dy: 0 });
+
+    // Fokusverlust ohne keyup → gehaltene Taste und Timer werden geleert
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+      flushRaf(500);
+      flushRaf(800);
+    });
+    expect(onMove).toHaveBeenCalledTimes(1);
+
+    // Neuer Tastendruck wirkt sofort (lastMoveTime wurde auf 0 zurückgesetzt)
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+      flushRaf(810);
+    });
+    expect(onMove).toHaveBeenCalledTimes(2);
+    expect(onMove).toHaveBeenLastCalledWith({ dx: -1, dy: 0 });
+  });
+
+  it('stoppt gehaltene Pfeiltaste sofort bei document visibilitychange', () => {
+    const onMove = vi.fn();
+    renderHook(() => useDirectionalInput(onMove, { repeatDelayMs: 200 }));
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+      flushRaf(250);
+    });
+    expect(onMove).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      flushRaf(500);
+      flushRaf(800);
+    });
+    expect(onMove).toHaveBeenCalledTimes(1);
   });
 });
