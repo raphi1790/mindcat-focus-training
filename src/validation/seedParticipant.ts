@@ -100,7 +100,7 @@ export async function seedParticipant(
   const presets = RESPONDER_PRESETS[ageGroup];
 
   // 2. Baseline Child ANT simulieren und speichern
-  const baselineSim = simulateAssessment(`${seed}:baseline`, presets.baseline);
+  const baselineSim = simulateAssessment(`${seed}:baseline`, presets.baseline, ageGroup);
   const baselineInput = buildAssessmentInput('baseline', ageGroup, baselineSim);
   const baselineId = await addAssessment(options.uid, childId, baselineInput);
 
@@ -130,7 +130,7 @@ export async function seedParticipant(
   let postScores: ParticipantScores | undefined;
 
   if (withPost) {
-    const postSim = simulateAssessment(`${seed}:post`, presets.post);
+    const postSim = simulateAssessment(`${seed}:post`, presets.post, ageGroup);
     const postInput = buildAssessmentInput('post', ageGroup, postSim);
     postId = await addAssessment(options.uid, childId, postInput);
 

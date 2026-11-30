@@ -1,6 +1,6 @@
 import { createRng, type Rng } from '../platform/rng';
-import type { AntConfig, ResponseDirection, Trial } from '../data/schema';
-import { ANT_CONFIG, ANT_TIMINGS } from '../assessment/ant/config';
+import type { AgeGroup, AntConfig, ResponseDirection, Trial } from '../data/schema';
+import { getAntConfigForAge } from '../assessment/ant/config';
 import { generatePracticeBlock, generateTestBlock, type PlannedTrial } from '../assessment/ant/trials';
 import { scoreAnt, type AntScoringResult } from '../assessment/ant/scoring';
 
@@ -42,6 +42,8 @@ export interface ResponderParams {
   errorIncongruent: number;
   /** Wahrscheinlichkeit für gar keine Antwort (Miss). */
   missProb: number;
+  /** Optionale Default-Kohorte für `getAntConfigForAge` (überschreibbar per Parameter). */
+  ageGroup?: AgeGroup;
 }
 
 const opposite = (dir: ResponseDirection): ResponseDirection => (dir === 'L' ? 'R' : 'L');
@@ -57,6 +59,7 @@ function respond(
   rng: Rng,
   plan: PlannedTrial,
   params: ResponderParams,
+  targetMaxMs: number,
   index: number,
   block: number,
   onsetTs: number,
@@ -85,6 +88,11 @@ function respond(
   rt += (rng.next() * 2 - 1) * params.rtJitter;
   rt = Math.max(150, Math.round(rt));
 
+  // Realistisches Antwortfenster: Antworten nach targetMaxMs sind Timeout-Misses.
+  if (rt > targetMaxMs) {
+    return { ...base, responseDir: null, correct: null, rt: null };
+  }
+
   return { ...base, responseDir, correct: responseDir === plan.targetDir, rt };
 }
 
@@ -100,23 +108,30 @@ export interface SimulatedAssessment {
  * exakt wie `ChildAnt` strukturiert: Der Übungsblock verbraucht den Generator-
  * RNG, wird aber nicht geloggt; nur die Testblöcke landen in `rawTrials`.
  */
-export function simulateAssessment(seed: string, params: ResponderParams): SimulatedAssessment {
+export function simulateAssessment(
+  seed: string,
+  params: ResponderParams,
+  ageGroup?: AgeGroup,
+): SimulatedAssessment {
+  const config = getAntConfigForAge(ageGroup ?? params.ageGroup ?? 6);
   const genRng = createRng(seed);
   const respRng = createRng(`${seed}:resp`);
   const rawTrials: Trial[] = [];
   let index = 0;
 
-  for (let block = 0; block <= ANT_CONFIG.testBlocks; block++) {
+  for (let block = 0; block <= config.testBlocks; block++) {
     const planned = block === 0 ? generatePracticeBlock(genRng) : generateTestBlock(genRng);
     if (block === 0) continue; // Übungsblock wird präsentiert, aber nicht geloggt.
     for (const plan of planned) {
-      const onsetTs = index * ANT_TIMINGS.totalTrialMs + 1;
-      rawTrials.push(respond(respRng, plan, params, index, block, onsetTs));
+      const onsetTs = index * config.timings.totalTrialMs + 1;
+      rawTrials.push(
+        respond(respRng, plan, params, config.timings.targetMaxMs, index, block, onsetTs),
+      );
       index += 1;
     }
   }
 
-  return { rngSeed: seed, config: ANT_CONFIG, rawTrials, scoring: scoreAnt(rawTrials) };
+  return { rngSeed: seed, config, rawTrials, scoring: scoreAnt(rawTrials) };
 }
 
 /**
@@ -127,6 +142,7 @@ export function simulateAssessment(seed: string, params: ResponderParams): Simul
 export const RESPONDER_PRESETS = {
   4: {
     baseline: {
+      ageGroup: 4,
       baseRT: 1680,
       conflictEffect: 190,
       alertingEffect: 55,
@@ -137,6 +153,7 @@ export const RESPONDER_PRESETS = {
       missProb: 0.008,
     },
     post: {
+      ageGroup: 4,
       baseRT: 1500,
       conflictEffect: 110,
       alertingEffect: 50,
@@ -149,6 +166,7 @@ export const RESPONDER_PRESETS = {
   },
   6: {
     baseline: {
+      ageGroup: 6,
       baseRT: 985,
       conflictEffect: 70,
       alertingEffect: 38,
@@ -159,6 +177,7 @@ export const RESPONDER_PRESETS = {
       missProb: 0.004,
     },
     post: {
+      ageGroup: 6,
       baseRT: 920,
       conflictEffect: 34,
       alertingEffect: 35,

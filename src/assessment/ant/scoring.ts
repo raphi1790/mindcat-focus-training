@@ -35,19 +35,21 @@ export interface AntScoringResult {
   quality: AssessmentQuality;
 }
 
-const rtsOf = (trials: readonly Trial[]): number[] =>
-  trials
-    .filter((t): t is Trial & { rt: number } => t.rt !== null && t.rt >= MIN_VALID_RT_MS)
-    .map((t) => t.rt);
+const isValidCorrect = (t: Trial): t is Trial & { rt: number } =>
+  t.correct === true && t.rt !== null && t.rt >= MIN_VALID_RT_MS;
 
 function accuracyPercent(trials: readonly Trial[]): number {
   if (trials.length === 0) return 0;
-  const correct = trials.filter((t) => t.correct === true).length;
+  const correct = trials.filter(isValidCorrect).length;
   return (correct / trials.length) * 100;
 }
 
 /**
  * Berechnet Scores + Qualitätsflag aus dem vollständigen Test-Trial-Log.
+ *
+ * Antizipatorische Antworten (RT < 200 ms) gelten nach Rueda et al. (2004)
+ * weder als valide RT noch als korrekte Treffer (zählen in `overallErrorRate`
+ * als ungültig/fehlerhaft und nicht als Treffer in `accuracyByCondition`).
  *
  * Fehlen in einer für die Netzwerk-Scores nötigen Bedingung korrekte Trials,
  * ist der zugehörige Median nicht definiert; der Score wird dann 0 gesetzt
@@ -55,28 +57,25 @@ function accuracyPercent(trials: readonly Trial[]): number {
  * solche Läufe sind statistisch ohnehin unbrauchbar.
  */
 export function scoreAnt(trials: readonly Trial[]): AntScoringResult {
-  const correctTrials = trials.filter((t) => t.correct === true);
-  const validCorrectTrials = correctTrials.filter(
-    (t) => t.rt !== null && t.rt >= MIN_VALID_RT_MS,
-  );
+  const validCorrectTrials = trials.filter(isValidCorrect);
+  const rts = (subset: readonly (Trial & { rt: number })[]): number[] => subset.map((t) => t.rt);
 
   const conditionRts: Record<string, number | null> = {
-    'cue:none': median(rtsOf(correctTrials.filter((t) => t.cue === 'none'))),
-    'cue:double': median(rtsOf(correctTrials.filter((t) => t.cue === 'double'))),
-    'cue:central': median(rtsOf(correctTrials.filter((t) => t.cue === 'central'))),
-    'cue:spatial': median(rtsOf(correctTrials.filter((t) => t.cue === 'spatial'))),
-    'flanker:incongruent': median(rtsOf(correctTrials.filter((t) => t.flanker === 'incongruent'))),
-    'flanker:congruent': median(rtsOf(correctTrials.filter((t) => t.flanker === 'congruent'))),
+    'cue:none': median(rts(validCorrectTrials.filter((t) => t.cue === 'none'))),
+    'cue:double': median(rts(validCorrectTrials.filter((t) => t.cue === 'double'))),
+    'cue:central': median(rts(validCorrectTrials.filter((t) => t.cue === 'central'))),
+    'cue:spatial': median(rts(validCorrectTrials.filter((t) => t.cue === 'spatial'))),
+    'flanker:incongruent': median(rts(validCorrectTrials.filter((t) => t.flanker === 'incongruent'))),
+    'flanker:congruent': median(rts(validCorrectTrials.filter((t) => t.flanker === 'congruent'))),
   };
   const missingConditions = Object.keys(conditionRts).filter((k) => conditionRts[k] === null);
   const rt = (key: string): number => conditionRts[key] ?? 0;
 
-  const wrong = trials.filter((t) => t.correct === false).length;
-  const missed = trials.filter((t) => t.correct === null).length;
-  const overallErrorRate = trials.length > 0 ? ((wrong + missed) / trials.length) * 100 : 0;
+  const overallErrorRate =
+    trials.length > 0 ? ((trials.length - validCorrectTrials.length) / trials.length) * 100 : 0;
 
   const scores: AntScores = {
-    overallRT: median(rtsOf(correctTrials)) ?? 0,
+    overallRT: median(rts(validCorrectTrials)) ?? 0,
     conflictRT: rt('flanker:incongruent') - rt('flanker:congruent'),
     alertingRT: rt('cue:none') - rt('cue:double'),
     orientingRT: rt('cue:central') - rt('cue:spatial'),
