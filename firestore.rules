@@ -7,33 +7,48 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     match /users/{uid} {
-      allow read, write: if isOwner(uid);
+      // Das Betreuer-Root-Dokument wird von der App nicht direkt beschrieben;
+      // Schreibsperre verhindert unkontrollierten Storage-DoS am Root-Pfad.
+      allow read: if isOwner(uid);
+      allow write: if false;
 
       match /children/{childId} {
-        allow read, write: if isOwner(uid);
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid)
+            && isValidChild(request.resource.data)
+            && request.resource.data.createdAt == request.time;
+        allow update: if isOwner(uid)
+            && isValidChild(request.resource.data)
+            && request.resource.data.createdAt == resource.data.get('createdAt', null);
+        // Kinder dürfen nur archiviert (`archived: true`), niemals physisch
+        // gelöscht werden, damit keine verwaisten Subcollections entstehen.
+        allow delete: if false;
 
         match /assessments/{assessmentId} {
           allow read: if isOwner(uid);
           // Assessments sind wissenschaftliche Messungen: nachträgliches
           // Ändern und Löschen ist unter allen Umständen verboten.
-          // Beim Erstellen muss ein Server-Timestamp erzwungen werden.
-          allow create: if isOwner(uid) && hasServerTimestamp();
+          // Beim Erstellen sind Server-Timestamp (`timestamp`), Pflichtfelder
+          // sowie Typ- und Größenlimits zwingend.
+          allow create: if isOwner(uid)
+              && isValidAssessment(request.resource.data);
           allow update: if false;
           allow delete: if false;
         }
 
         match /trainingSessions/{sessionId} {
           allow read: if isOwner(uid);
-          // Beim Erstellen muss ein Server-Timestamp erzwungen werden.
-          allow create: if isOwner(uid) && hasServerTimestamp();
+          // Neue Sitzungen starten immer im Status `in-progress` mit Server-Timestamp.
+          allow create: if isOwner(uid)
+              && isValidTrainingSessionCreate(request.resource.data);
           // Inkrementelles Speichern (AP6): Updates nur, solange die Sitzung
           // läuft (`status == 'in-progress'` im *bestehenden* Dokument).
-          // Der Status darf nur in-progress oder completed sein.
-          // sessionDay, ageGroupAtTest, rngSeed und Timestamps sind unveränderlich.
-          // Danach ist das Dokument wieder unveränderlich. Alt-Dokumente ohne
-          // status-Feld bleiben gesperrt.
+          // Metadaten sind unveränderlich, exercises.size() <= 30, und beim
+          // Abschluss (`status == 'completed'`) wird `completedAt` erzwungen.
+          // Alt-Dokumente ohne status-Feld bleiben gesperrt.
           // Löschen ist für den Betreuer erlaubt (Spielstand-Reset, Issue #15).
-          allow update: if isOwner(uid) && resource.data.status == 'in-progress' && isValidTrainingStatusTransition() && areTrainingMetadataUnchanged();
+          allow update: if isOwner(uid)
+              && isValidTrainingSessionUpdate(request.resource.data, resource.data);
           allow delete: if isOwner(uid);
         }
       }
@@ -48,22 +63,94 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == uid;
     }
 
-    function hasServerTimestamp() {
-      return (request.resource.data.get('timestamp', null) == request.time) ||
-             (request.resource.data.get('createdAt', null) == request.time);
+    function isValidChild(data) {
+      return data.keys().hasOnly([
+            'displayName', 'ageGroup', 'birthMonth', 'sex',
+            'studyGroup', 'createdAt', 'archived'
+          ])
+          && data.keys().hasAll(['displayName', 'ageGroup', 'createdAt', 'archived'])
+          && data.displayName is string
+          && data.displayName.size() >= 1
+          && data.displayName.size() <= 60
+          && data.ageGroup is int
+          && data.ageGroup in [4, 6]
+          && data.createdAt is timestamp
+          && data.archived is bool
+          && (!('birthMonth' in data)
+              || (data.birthMonth is string && data.birthMonth.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')))
+          && (!('sex' in data) || data.sex in ['m', 'f', 'x'])
+          && (!('studyGroup' in data) || data.studyGroup in ['trained', 'control']);
     }
 
-    function isValidTrainingStatusTransition() {
-      return request.resource.data.get('status', null) == 'in-progress' ||
-             request.resource.data.get('status', null) == 'completed';
+    function isValidAssessment(data) {
+      return data.keys().hasOnly([
+            'phase', 'ageGroupAtTest', 'rngSeed', 'config',
+            'scores', 'quality', 'rawTrials', 'timestamp'
+          ])
+          && data.keys().hasAll([
+            'phase', 'ageGroupAtTest', 'rngSeed', 'config',
+            'scores', 'quality', 'rawTrials', 'timestamp'
+          ])
+          && data.timestamp == request.time
+          && data.phase in ['baseline', 'post', 'interim']
+          && data.ageGroupAtTest is int
+          && data.ageGroupAtTest in [4, 6]
+          && data.rngSeed is string
+          && data.rngSeed.size() >= 1
+          && data.rngSeed.size() <= 128
+          && data.config is map
+          && data.scores is map
+          && data.quality is map
+          && data.rawTrials is list
+          && data.rawTrials.size() <= 200;
     }
 
-    function areTrainingMetadataUnchanged() {
-      return request.resource.data.get('sessionDay', null) == resource.data.get('sessionDay', null)
-          && request.resource.data.get('ageGroupAtTest', null) == resource.data.get('ageGroupAtTest', null)
-          && request.resource.data.get('rngSeed', null) == resource.data.get('rngSeed', null)
-          && request.resource.data.get('timestamp', null) == resource.data.get('timestamp', null)
-          && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null);
+    function isValidTrainingSessionBase(data) {
+      return data.keys().hasAll([
+            'sessionDay', 'ageGroupAtTest', 'rngSeed', 'exercises', 'status', 'timestamp'
+          ])
+          && data.sessionDay is int
+          && data.sessionDay >= 0
+          && data.sessionDay <= 5
+          && data.ageGroupAtTest is int
+          && data.ageGroupAtTest in [4, 6]
+          && data.rngSeed is string
+          && data.rngSeed.size() >= 1
+          && data.rngSeed.size() <= 128
+          && data.exercises is list
+          && data.exercises.size() <= 30
+          && data.timestamp is timestamp
+          && (!('mode' in data) || data.mode in ['training', 'standalone'])
+          && (!('checkpoint' in data) || data.checkpoint is map);
+    }
+
+    function isValidTrainingSessionCreate(data) {
+      return data.keys().hasOnly([
+            'sessionDay', 'mode', 'ageGroupAtTest', 'rngSeed',
+            'exercises', 'checkpoint', 'status', 'timestamp'
+          ])
+          && isValidTrainingSessionBase(data)
+          && data.status == 'in-progress'
+          && data.timestamp == request.time;
+    }
+
+    function isValidTrainingSessionUpdate(data, existing) {
+      return existing.get('status', null) == 'in-progress'
+          && data.keys().hasOnly([
+            'sessionDay', 'mode', 'ageGroupAtTest', 'rngSeed',
+            'exercises', 'checkpoint', 'status', 'timestamp', 'completedAt'
+          ])
+          && isValidTrainingSessionBase(data)
+          && (data.status == 'in-progress' || data.status == 'completed')
+          && (data.status != 'in-progress' || !('completedAt' in data))
+          && (data.status != 'completed'
+              || data.get('completedAt', null) == request.time
+              || ('completedAt' in existing && data.get('completedAt', null) == existing.completedAt))
+          && data.sessionDay == existing.get('sessionDay', null)
+          && data.ageGroupAtTest == existing.get('ageGroupAtTest', null)
+          && data.rngSeed == existing.get('rngSeed', null)
+          && data.timestamp == existing.get('timestamp', null)
+          && data.get('mode', null) == existing.get('mode', null);
     }
   }
 }
