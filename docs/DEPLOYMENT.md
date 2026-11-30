@@ -52,11 +52,15 @@ Erst wenn **alle** Prüfungen erfolgreich bestanden wurden, schalten nachfolgend
 
 ## 4. Authentifizierung & GCP IAM Rollen
 
-Für das Deployment in GitHub Actions wird primär ein **Google Cloud Service Account** verwendet. Ein Legacy-Token (`FIREBASE_TOKEN`) steht als Fallback zur Verfügung.
+Für das Deployment in GitHub Actions (`.github/workflows/deploy.yml`, Jobs `deploy-qual` und `deploy-prod`) ermittelt der Step `Detect Auth Method` (`id: auth-check`) automatisch die verfügbare Methode:
+
+1. **Bevorzugt (`FIREBASE_SERVICE_ACCOUNT`)**: Ist das Secret gesetzt, setzt `auth-check` das Output `use_service_account=true`. Der nachfolgende Step `google-github-actions/auth@v2` exportiert `GOOGLE_APPLICATION_CREDENTIALS`, und `firebase-tools deploy` läuft ohne `--token`.
+2. **Fallback (`FIREBASE_TOKEN`)**: Ist kein Service Account hinterlegt, fällt der Workflow abwärtskompatibel auf `--token` mit `secrets.FIREBASE_TOKEN` zurück.
+3. **Abbruch bei fehlenden Credentials**: Ist keines der beiden Secrets konfiguriert, schlägt `auth-check` sofort mit einer klaren Fehlermeldung fehl.
 
 ### 4.1 Empfohlene Methode: Google Cloud Service Account
 
-Die Authentifizierung erfolgt über die offizielle GitHub Action `google-github-actions/auth@v2`. Der JSON-Schlüssel des Service Accounts wird im Secret `FIREBASE_SERVICE_ACCOUNT` hinterlegt.
+Die Authentifizierung erfolgt über die offizielle GitHub Action `google-github-actions/auth@v2` mit `credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}`. Der JSON-Schlüssel des Service Accounts wird im jeweiligen GitHub Environment (`qual` / `production`) im Secret `FIREBASE_SERVICE_ACCOUNT` hinterlegt.
 
 #### Erforderliche GCP IAM-Rollen
 Der Service Account benötigt in Google Cloud folgende Rollen:
@@ -97,9 +101,9 @@ gcloud iam service-accounts keys create sa-key.json \
 # Den Inhalt von sa-key.json anschließend als GitHub Secret FIREBASE_SERVICE_ACCOUNT hinterlegen.
 ```
 
-### 4.2 Fallback-Methode: `FIREBASE_TOKEN`
+### 4.2 Fallback-Methode: `FIREBASE_TOKEN` (Legacy / Deprecated)
 
-Sollte kein Service Account hinterlegt sein, greift die Pipeline auf das Secret `FIREBASE_TOKEN` zurück:
+Sollte kein Service Account hinterlegt sein, greift die Pipeline abwärtskompatibel auf das Secret `FIREBASE_TOKEN` zurück (von der Firebase CLI als *deprecated* markiert — mittelfristig auf `FIREBASE_SERVICE_ACCOUNT` migrieren):
 
 ```bash
 # Token lokal generieren:
@@ -149,8 +153,8 @@ Konfigurieren Sie unter **GitHub Repository → Settings → Environments** jewe
    ```bash
    git checkout main
    git pull origin main
-   git tag v1.0.0
-   git push origin v1.0.0
+   git tag v1.1.0
+   git push origin v1.1.0
    ```
 3. GitHub Actions startet den `deploy-prod`-Workflow.
 4. Nach erfolgreichem Durchlauf ist die neue Version live unter `https://mindcat-focus-training.web.app`.
@@ -160,6 +164,15 @@ Konfigurieren Sie unter **GitHub Repository → Settings → Environments** jewe
 2. Auf **Run workflow** klicken.
 3. Branch auswählen (`main`) und Ziel-Umgebung wählen (`qual`, `production` oder `both`).
 4. Klick auf **Run workflow**.
+
+### 6.4 Release-Checkliste für nächstes Production-Tag (`v1.1.0`)
+Das bestehende Tag `v1.0.0` stammt noch vom Stand August 2026. Vor dem Erstellen und Pushen von `v1.1.0` prüfen:
+
+- [ ] **Branch & CI**: Alle geplanten PRs sind auf `main` gemergt; CI-Jobs `test` (`typecheck`, `lint`, `test`, `pilot`, `test:rules`, `test:e2e`) und `deploy-qual` sind grün.
+- [ ] **Environment `production`**: GitHub Secrets (`FIREBASE_SERVICE_ACCOUNT` bevorzugt oder `FIREBASE_TOKEN` Fallback, `VITE_FIREBASE_API_KEY`) sowie alle `VITE_FIREBASE_*` Variables sind im Environment `production` vollständig gesetzt.
+- [ ] **Qual-Abnahme**: Smoke-Test auf `https://mindcat-focus-training-qual.web.app` bestanden (Login, Kind-Profil, Child ANT Baseline/Post, Trainingsübungen, Firestore-Persistenz).
+- [ ] **Tag & Deploy**: `git checkout main && git pull origin main && git tag v1.1.0 && git push origin v1.1.0` ausführen und den `deploy-prod`-Durchlauf in GitHub Actions prüfen.
+- [ ] **Production Smoke-Test**: Live-App unter `https://mindcat-focus-training.web.app` sowie aktive Firestore Rules kurz verifizieren.
 
 ---
 
@@ -179,6 +192,7 @@ Falls ein Deployment außerhalb von GitHub Actions erforderlich ist:
 npm run typecheck
 npm run lint
 npm test
+npm run pilot
 npm run test:rules
 
 # 2. Bei Firebase authentifizieren

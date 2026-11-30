@@ -22,6 +22,9 @@ echo "📌 Claiming GitHub Issue #${ISSUE_ID}..."
 # Update issue status/labels on GitHub
 gh issue edit "$ISSUE_ID" --add-label "agent:in-progress" --remove-label "ready-for-agent" || true
 
+echo "🔄 Fetching latest origin/main..."
+git fetch origin main
+
 echo "📁 Creating Git Worktree in ${WORKTREE_DIR} (branch: ${BRANCH_NAME})..."
 
 mkdir -p .worktrees
@@ -29,7 +32,7 @@ mkdir -p .worktrees
 if [ -d "$WORKTREE_DIR" ]; then
   echo "⚠️ Worktree ${WORKTREE_DIR} already exists."
 else
-  git worktree add -b "$BRANCH_NAME" "$WORKTREE_DIR" main
+  git worktree add -b "$BRANCH_NAME" "$WORKTREE_DIR" origin/main
 fi
 
 echo ""
