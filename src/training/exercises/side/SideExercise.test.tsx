@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { StrictMode, act } from 'react';
-import { cleanup, render } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createExerciseProgress } from '../../engine';
 import SideExercise from './SideExercise';
@@ -167,5 +167,57 @@ describe('SideExercise — Kontinuierliche Arena (Issue #52)', () => {
     holdKeys(['ArrowUp'], 900);
     expect(cat.textContent).toContain('😸');
     expect(streakLabel(container)).toBe('1 von 3 Sternen bis zum nächsten Level');
+  });
+
+  it('friert das Gras-/Schlamm-Layout bei einem Level-Aufstieg während der gesamten 500ms-Flash-Phase ein', () => {
+    const onLevelUp = vi.fn();
+    const initialState = {
+      ...createExerciseProgress(1),
+      level: 1,
+      streak: 2,
+      totalTrials: 2,
+      correct: 2,
+      perLevel: [{ level: 1, trials: 2, correct: 2, errors: 0 }],
+    };
+
+    const { getByTestId, queryAllByTestId } = render(
+      <SideExercise
+        ageGroup={6}
+        seed="test-seed"
+        initialState={initialState}
+        onComplete={() => {}}
+        onCancel={() => {}}
+        onLevelUp={onLevelUp}
+      />,
+    );
+
+    // Level 1: 4 Grasstreifen (auch unten), 0 Schlamm
+    expect(queryAllByTestId('side-grass')).toHaveLength(4);
+    expect(queryAllByTestId('side-mud')).toHaveLength(0);
+
+    // Ins untere Gras laufen → Level-Aufstieg auf Level 2 (dort wäre unten Schlamm!)
+    holdKeys(['ArrowDown'], 950);
+    expect(getByTestId('arena-cat').textContent).toContain('😸');
+    expect(onLevelUp).toHaveBeenCalledTimes(1);
+    expect(onLevelUp.mock.calls[0]?.[0]).toMatchObject({ level: 2 });
+
+    // Sofort nach Treffer und kurz vor Ablauf der 500ms bleibt Level-1-Layout eingefroren
+    expect(queryAllByTestId('side-grass')).toHaveLength(4);
+    expect(queryAllByTestId('side-mud')).toHaveLength(0);
+
+    act(() => {
+      vi.advanceTimersByTime(499);
+    });
+    expect(queryAllByTestId('side-grass')).toHaveLength(4);
+    expect(queryAllByTestId('side-mud')).toHaveLength(0);
+
+    // Erst nach Ablauf von 500ms wechseln Layout und Katzen-Startposition gemeinsam auf Level 2
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(queryAllByTestId('side-grass')).toHaveLength(3);
+    expect(queryAllByTestId('side-mud')).toHaveLength(1);
+    expect(getByTestId('arena-cat').style.left).toBe('50%');
+    expect(getByTestId('arena-cat').style.top).toBe('50%');
   });
 });
