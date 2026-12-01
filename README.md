@@ -1,16 +1,64 @@
-# React + Vite
+# Mindcat Focus Training
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Wissenschaftlich fundierte Web-Implementierung des Aufmerksamkeitstrainings für Kinder im Alter von 4 und 6 Jahren nach **Rueda et al. (2005, PNAS)** mit integriertem **Child Attention Network Test (Child ANT)**, Betreuer-Dashboard und Firebase/Firestore-Persistenz.
 
-Currently, two official plugins are available:
+---
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Wissenschaftlicher Hintergrund & Scope
 
-## React Compiler
+- **Diagnostik (Child ANT)**: Visuell minimaler, reaktionszeit-reiner Attention Network Test (Baseline vor Tag 1, Post-Test nach Tag 5) mit onset-genauer RT-Messung (`performance.now()` + `requestAnimationFrame`), reproduzierbarem Seeded RNG, Median-RT-Scoring und Studien-Exclusion bei Fehlerrate > 40 %.
+- **Training (5 Tage, 8 Rueda-Übungstypen)**: Side, Chase, Maze, Anticipation (×2), Discrimination (×2), Number, Number-Stroop sowie Farmer (**nur für 6-Jährige**) mit exakten Level-Advancement-Parametern (`a`/`b`/`c` gemäß [ADR 0004](docs/adr/0004-scientific-rueda-exercise-and-ant-specifications.md)).
+- **Grundprinzip**: Tests bleiben visuell clean und frei von RT-verzerrenden Effekten; das Training darf spielerisch motivieren.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+---
 
-## Expanding the ESLint configuration
+## Architektur & Stack
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+- **Frontend**: React 19 · Vite 8 (`envDir: 'env'`) · Tailwind CSS 4 (`@tailwindcss/vite`) · TypeScript
+- **Persistenz & Auth**: Firebase Authentication (E-Mail/Passwort, Google) & Cloud Firestore mit Zod-Validierung an der Datenbankgrenze (`src/data/schema/`). Alle Kinderdaten liegen betreuer-isoliert unter `users/{uid}/children/{childId}/{assessments,trainingSessions}`.
+- **Eingabe**: Einheitliche Abstraktion in `src/platform/input/` für Tastatur und Arcade-Hardware (Joystick + Arcade-Buttons).
+- **Testing**: Vitest (Unit-, Komponenten-, Schema- und 5-Tage-Pilottest) sowie Firestore-Emulator-Tests für Security Rules und E2E-Lifecycle.
+
+---
+
+## Schnellstart
+
+Voraussetzungen: **Node.js ≥ 22**, npm und (für Emulator-Tests) Java 21 + Firebase CLI.
+
+```bash
+# 1. Firebase-Umgebungsvariablen anlegen und ausfüllen
+cp env/.env.example env/.env
+
+# 2. Abhängigkeiten installieren
+npm install
+
+# 3. Entwicklungsserver starten
+npm run dev
+```
+
+Ohne konfigurierte `env/.env` kann die App keine Verbindung zu Firebase herstellen. Details zur Einrichtung finden sich in [docs/SETUP.md](docs/SETUP.md).
+
+---
+
+## Wichtige Befehle
+
+```bash
+npm run dev          # Lokalen Vite-Dev-Server starten
+npm run build        # Produktions-Build erstellen
+npm run typecheck    # TypeScript-Typprüfung (tsc --noEmit)
+npm run lint         # ESLint prüfen
+npm test             # Vitest Unit- & Integrationstests
+npm run pilot        # Längsschnitt-Pilottest (5-Tage-Simulation 4J/6J)
+npm run test:rules   # Firestore Security Rules Tests (Emulator)
+npm run test:e2e     # E2E-Lifecycle-Tests (Emulator)
+```
+
+---
+
+## Weiterführende Dokumentation
+
+- **[AGENTS.md](AGENTS.md)** — Entwickler- und Agenten-Richtlinien, Workflow & Konventionen
+- **[docs/SETUP.md](docs/SETUP.md)** — Firebase-Setup, lokale Umgebung (`env/.env`) und Emulator
+- **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** — CI/CD-Pipeline (`.github/workflows/deploy.yml`), Umgebungen (`qual`/`production`) & Release-Checkliste
+- **[docs/standards/coding-standards.md](docs/standards/coding-standards.md)** — Clean-Code-Standards & Quality Gates
+- **[docs/adr/](docs/adr/)** — Architecture Decision Records (insbesondere [ADR 0002](docs/adr/0002-firebase-and-firestore-persistence.md) und [ADR 0004](docs/adr/0004-scientific-rueda-exercise-and-ant-specifications.md))

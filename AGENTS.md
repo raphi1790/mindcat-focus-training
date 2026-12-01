@@ -58,7 +58,7 @@ npm run test         # Vitest Unit- und Integrationstests ausführen
 npm run pilot        # Längsschnitt-E2E-Pilottest ausführen
 ```
 
-Firebase-Konfiguration über `VITE_FIREBASE_*`-Variablen in `.env` (Vorlage: `.env.example`). Ohne `.env` startet die App nicht sinnvoll. Firestore-Rules liegen in `firestore.rules` und binden alle Kinderdaten strikt an den eingeloggten Betreuer.
+Firebase-Konfiguration über `VITE_FIREBASE_*`-Variablen in `env/.env` (Vorlage: `env/.env.example`; Vite lädt aus `envDir: 'env'`). Ohne `env/.env` startet die App nicht sinnvoll. Der Firebase-Client liegt in `src/services/firebase.ts`; die Firestore-Rules in `firestore.rules` binden alle Kinderdaten strikt an den eingeloggten Betreuer (`users/{uid}/**`), halten Assessments strikt append-only und erlauben TrainingSession-Updates nur im Status `in-progress`.
 
 ---
 
@@ -96,6 +96,7 @@ Bevor ein Ticket abgeschlossen werden darf, **müssen** alle Qualitätsprüfunge
 npm run typecheck   # TypeScript Typen prüfen
 npm run lint        # ESLint prüfen
 npm run test        # Vitest-Tests ausführen
+npm run pilot       # Längsschnitt-E2E-Pilottest ausführen
 ```
 
 ---
@@ -119,6 +120,6 @@ npm run agent:finish <ISSUE_ID>
 
 1. **GitHub Issues sind die einzige Arbeitsquelle**: Keine eigenmächtigen Implementierungen ohne zugehöriges GitHub Issue.
 2. **Kein Direkt-Push auf `main`**: Alle Änderungen laufen über isolierte Worktrees, Branches (`feat/issue-<id>`) und PRs.
-3. **Keine kaputten Builds pushen**: Ein Branch darf niemals gepusht werden, wenn `npm run typecheck`, `npm run lint` oder `npm test` fehlschlagen.
+3. **Keine kaputten Builds pushen**: Ein Branch darf niemals gepusht werden, wenn `npm run typecheck`, `npm run lint`, `npm test` oder `npm run pilot` fehlschlagen.
 4. **Fokussierte PRs**: Bearbeite nur die Aufgaben des jeweiligen GitHub Issues.
 5. **KEIN automatischer Merge & KEIN Schließen von Issues**: Der Agent erstellt den PR (`gh pr create`) und setzt das Issue-Label auf `status:human-review`. Der PR und das GitHub Issue bleiben **ausdrücklich offen**, bis ein menschlicher Entwickler sie im Human Review prüft und freigibt.
