@@ -113,11 +113,7 @@ export default function ExerciseLevelGrid({ overview }: ExerciseLevelGridProps) 
                       : '0 Trials'}
                   </span>
                   <span>
-                    {item.hasPlayed
-                      ? `${item.totalErrors + item.totalMissed} ${
-                          item.totalErrors + item.totalMissed === 1 ? 'Fehler' : 'Fehler'
-                        }`
-                      : '—'}
+                    {item.hasPlayed ? `${item.totalErrors + item.totalMissed} Fehler` : '—'}
                   </span>
                 </div>
               </div>

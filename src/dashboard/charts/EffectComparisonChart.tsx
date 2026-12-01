@@ -5,8 +5,8 @@ import DataTable from './DataTable';
 /**
  * Prä-vs-Post-Effektdarstellung (Plan §5.3 Punkt 1): kleine Slope-Charts je
  * Netzwerk-Score. Ein Rückgang gilt für overallRT, conflictRT und Fehlerrate
- * als Verbesserung; für alertingRT und orientingRT (Aufmerksamkeitsnutzen)
- * gilt ein Anstieg als Verbesserung.
+ * als Verbesserung; alertingRT und orientingRT werden als neutrale
+ * Netzwerk-Referenzwerte dargestellt (ohne irreführende Rot/Grün-Wertung).
  */
 
 const WIDTH = 200;
@@ -43,7 +43,12 @@ function MetricSlope({ metric }: { metric: EffectMetric }) {
   const yPost = yFor(metric.post, domainMin, domainMax);
   const improved = isMetricImproved(metric);
   const unchanged = metric.delta === 0;
-  const badgeColor = unchanged ? CHART_COLORS.inkMuted : improved ? CHART_COLORS.successText : CHART_COLORS.inkSecondary;
+  const badgeColor =
+    unchanged || improved === null
+      ? CHART_COLORS.inkMuted
+      : improved
+        ? CHART_COLORS.successText
+        : CHART_COLORS.inkSecondary;
   const icon = unchanged ? '±' : metric.delta > 0 ? '▲' : '▼';
   const decimals = metric.unit === '%' ? 1 : undefined;
 

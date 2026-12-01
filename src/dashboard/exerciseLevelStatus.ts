@@ -46,16 +46,28 @@ function highestLevelOfExercise(exercise: TrainingSession['exercises'][number]):
   return exercise.perLevel.reduce((max, l) => Math.max(max, l.level), exercise.highestLevel);
 }
 
+function isProtocolSession(session: TrainingSession): boolean {
+  return session.mode !== 'standalone' && session.sessionDay > 0;
+}
+
 /**
  * Ermittelt den Level-Stand je Übung für das Dashboard.
  * Reine Funktion ohne Seiteneffekte (einfach und isoliert testbar).
+ *
+ * Isoliert standardmäßig den 5-Tage-Studienverlauf gegen freie Standalone-
+ * Sitzungen (`mode === 'standalone'` / `sessionDay === 0`), analog zu
+ * `computeTrainingSummary`.
  */
 export function computeExerciseLevelOverview(
   sessions: readonly TrainingSession[],
   ageGroup: AgeGroup,
+  options?: { includeStandalone?: boolean },
 ): ExerciseLevelOverview {
   const allowedExerciseIds = getExerciseSetForAge(ageGroup);
-  const inProgressSessions = sessions.filter((s) => s.status === 'in-progress');
+  const relevantSessions = options?.includeStandalone
+    ? sessions
+    : sessions.filter(isProtocolSession);
+  const inProgressSessions = relevantSessions.filter((s) => s.status === 'in-progress');
   const latestInProgress = inProgressSessions.length > 0 ? inProgressSessions[inProgressSessions.length - 1]! : null;
 
   let activeCheckpoint: ActiveCheckpointInfo | null = null;
@@ -80,7 +92,7 @@ export function computeExerciseLevelOverview(
     let totalMissed = 0;
     let sessionsCount = 0;
 
-    for (const session of sessions) {
+    for (const session of relevantSessions) {
       for (const ex of session.exercises) {
         if (ex.exerciseId === exerciseId) {
           sessionsCount += 1;

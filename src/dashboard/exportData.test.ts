@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Assessment, TrainingSession } from '../data/schema';
-import { buildFullExportJson, scoresToCsv, sessionsToCsv, slugifyFilename, trialsToCsv } from './exportData';
+import {
+  buildExportFilePrefix,
+  buildFullExportJson,
+  csvEscape,
+  scoresToCsv,
+  sessionsToCsv,
+  slugifyFilename,
+  trialsToCsv,
+} from './exportData';
 
 function makeAssessment(overrides: Partial<Assessment> = {}): Assessment {
   return {
@@ -92,6 +100,32 @@ describe('trialsToCsv', () => {
   });
 });
 
+describe('csvEscape (RFC-4180 & Formula Injection Schutz)', () => {
+  it('neutralisiert formeleinleitende Zeichen (=, +, @, \\t, \\r und nicht-numerisches -)', () => {
+    expect(csvEscape('=SUM(A1:A2)')).toBe('"\'=SUM(A1:A2)"');
+    expect(csvEscape('+1+1')).toBe('"\'+1+1"');
+    expect(csvEscape('@SUM(A1)')).toBe('"\'@SUM(A1)"');
+    expect(csvEscape('\t=1+1')).toBe('"\'\t=1+1"');
+    expect(csvEscape('\r=1+1')).toBe('"\'\r=1+1"');
+    expect(csvEscape('-1+1')).toBe('"\'-1+1"');
+    expect(csvEscape('-cmd|"/C calc"!A0')).toBe('"\'-cmd|""/C calc""!A0"');
+  });
+
+  it('verfälscht reine negative Zahlenwerte nicht (weder Number noch numerische Strings)', () => {
+    expect(csvEscape(-15)).toBe('-15');
+    expect(csvEscape(-12.5)).toBe('-12.5');
+    expect(csvEscape('-15')).toBe('-15');
+    expect(csvEscape('-12.5')).toBe('-12.5');
+  });
+
+  it('quotet CRLF (\\r\\n), einzelnes \\r, \\n, Kommas und Anführungszeichen', () => {
+    expect(csvEscape('Zeile 1\r\nZeile 2')).toBe('"Zeile 1\r\nZeile 2"');
+    expect(csvEscape('Nur\rCR')).toBe('"Nur\rCR"');
+    expect(csvEscape('A, B')).toBe('"A, B"');
+    expect(csvEscape('Er sagte "Hi"')).toBe('"Er sagte ""Hi"""');
+  });
+});
+
 describe('scoresToCsv', () => {
   it('erzeugt eine Zeile pro Assessment mit Scores und Quality', () => {
     const excluded = makeAssessment({
@@ -113,16 +147,35 @@ describe('scoresToCsv', () => {
     const csv = scoresToCsv([withComma]);
     expect(csv.split('\n')[1]).toContain('"Bedingung A, Bedingung B fehlen"');
   });
+
+  it('neutralisiert Formula-Payloads in exclusionReason und erhält negative Scores unverändert', () => {
+    const withFormula = makeAssessment({
+      scores: {
+        overallRT: 1000,
+        conflictRT: -15,
+        alertingRT: -5.5,
+        orientingRT: 20,
+        overallErrorRate: 10,
+        accuracyByCondition: {},
+      },
+      quality: { excluded: true, reason: '=HYPERLINK("http://evil","Click")', validTrialCount: 0 },
+    });
+    const row = scoresToCsv([withFormula]).split('\n')[1]!;
+    expect(row).toContain(',1000,-15,-5.5,20,');
+    expect(row).toContain('"\'=HYPERLINK(""http://evil"",""Click"")"');
+  });
 });
 
 describe('sessionsToCsv', () => {
-  it('erzeugt eine Zeile pro Übungsergebnis mit Sitzungs-Kontext', () => {
-    const csv = sessionsToCsv([makeSession()]);
+  it('erzeugt eine Zeile pro Übungsergebnis inkl. mode-Spalte (training vs. standalone)', () => {
+    const standalone = makeSession({ id: 's-free', mode: 'standalone', sessionDay: 0 });
+    const csv = sessionsToCsv([makeSession(), standalone]);
     const lines = csv.split('\n');
     expect(lines[0]).toBe(
-      'sessionId,sessionDay,timestamp,exerciseId,levelsCompleted,highestLevel,trials,correct,errors,missed,trialToAdvanceRate,durationMs',
+      'sessionId,mode,sessionDay,timestamp,exerciseId,levelsCompleted,highestLevel,trials,correct,errors,missed,trialToAdvanceRate,durationMs',
     );
-    expect(lines[1]).toBe('s1,1,2026-01-02T09:00:00.000Z,side,2,2,21,18,2,1,5,60000');
+    expect(lines[1]).toBe('s1,training,1,2026-01-02T09:00:00.000Z,side,2,2,21,18,2,1,5,60000');
+    expect(lines[2]).toBe('s-free,standalone,0,2026-01-02T09:00:00.000Z,side,2,2,21,18,2,1,5,60000');
   });
 
   it('blendet laufende (in-progress) Sitzungen aus (AP6)', () => {
@@ -135,14 +188,19 @@ describe('sessionsToCsv', () => {
 });
 
 describe('buildFullExportJson', () => {
-  it('serialisiert Kind, Assessments und Sessions inkl. ISO-Zeitstempel', () => {
+  it('serialisiert Kind inkl. child.id, Assessments und Sessions mit ISO-Zeitstempel', () => {
     const json = buildFullExportJson(
-      { displayName: 'Kater Blau', ageGroup: 6, studyGroup: 'trained' },
+      { id: 'child-abc12345', displayName: 'Kater Blau', ageGroup: 6, studyGroup: 'trained' },
       [makeAssessment()],
       [makeSession()],
     ) as Record<string, unknown>;
 
-    expect(json.child).toEqual({ displayName: 'Kater Blau', ageGroup: 6, studyGroup: 'trained' });
+    expect(json.child).toEqual({
+      id: 'child-abc12345',
+      displayName: 'Kater Blau',
+      ageGroup: 6,
+      studyGroup: 'trained',
+    });
     expect(Array.isArray(json.assessments)).toBe(true);
     const [assessment] = json.assessments as Record<string, unknown>[];
     expect(assessment!.timestamp).toBe('2026-01-01T10:00:00.000Z');
@@ -152,7 +210,7 @@ describe('buildFullExportJson', () => {
 
   it('lässt laufende (in-progress) Sitzungen aus dem Export (AP6)', () => {
     const json = buildFullExportJson(
-      { displayName: 'Kater Blau', ageGroup: 6, studyGroup: 'trained' },
+      { id: 'child-1', displayName: 'Kater Blau', ageGroup: 6, studyGroup: 'trained' },
       [],
       [makeSession(), makeSession({ id: 's2', status: 'in-progress' })],
     ) as Record<string, unknown>;
@@ -163,15 +221,16 @@ describe('buildFullExportJson', () => {
 
   it('setzt studyGroup auf null, wenn nicht gepflegt', () => {
     const json = buildFullExportJson(
-      { displayName: 'Kater Grün', ageGroup: 4, studyGroup: undefined },
+      { id: 'child-2', displayName: 'Kater Grün', ageGroup: 4, studyGroup: undefined },
       [],
       [],
     ) as Record<string, unknown>;
     expect((json.child as Record<string, unknown>).studyGroup).toBeNull();
+    expect((json.child as Record<string, unknown>).id).toBe('child-2');
   });
 });
 
-describe('slugifyFilename', () => {
+describe('slugifyFilename & buildExportFilePrefix', () => {
   it('macht aus Anzeigenamen einen dateisicheren Slug', () => {
     expect(slugifyFilename('Kater Blau!')).toBe('kater-blau');
     expect(slugifyFilename('  Émile  ')).toBe('mile');
@@ -179,5 +238,10 @@ describe('slugifyFilename', () => {
 
   it('fällt auf "kind" zurück, wenn nichts übrig bleibt', () => {
     expect(slugifyFilename('!!!')).toBe('kind');
+  });
+
+  it('erzeugt ein pseudonymisiertes Dateinamen-Präfix aus child.id (max. 8 Zeichen)', () => {
+    expect(buildExportFilePrefix('AbC123456789')).toBe('mindcat-abc12345');
+    expect(buildExportFilePrefix('c1')).toBe('mindcat-c1');
   });
 });

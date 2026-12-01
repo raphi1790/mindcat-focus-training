@@ -118,6 +118,8 @@ describe('ExerciseLevelGrid', () => {
     expect(screen.getAllByText(/Side \(Motorische Kontrolle\)/i).length).toBeGreaterThan(0);
     expect(screen.getByText('Maximalstufe erreicht')).toBeDefined();
     expect(screen.getByText('In Bearbeitung (Tag 2)')).toBeDefined();
+    expect(screen.getByText('2 Fehler')).toBeDefined();
+    expect(screen.getByText('1 Fehler')).toBeDefined();
   });
 
   it('blendet den Checkpoint-Banner aus, wenn kein aktiver Checkpoint existiert', () => {

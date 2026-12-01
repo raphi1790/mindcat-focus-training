@@ -8,10 +8,30 @@ import type { Assessment, Child, TrainingSession } from '../data/schema';
 
 type CsvCell = string | number | boolean | null;
 
-function csvEscape(value: CsvCell): string {
-  const s = value === null ? '' : String(value);
-  if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-  return s;
+const FORMULA_TRIGGER = /^[=+@\t\r]/;
+const PURE_NEGATIVE_NUMBER = /^-\d+(\.\d+)?$/;
+
+function needsFormulaNeutralization(value: string): boolean {
+  if (FORMULA_TRIGGER.test(value)) return true;
+  return value.startsWith('-') && !PURE_NEGATIVE_NUMBER.test(value);
+}
+
+/**
+ * RFC-4180-Escaping inkl. Schutz gegen CSV Formula Injection (CWE-1236):
+ * String-Werte, die mit `=`, `+`, `@`, `\t`, `\r` oder `-` (außer reinen
+ * negativen Zahlen wie `-15` / `-2.5`) beginnen, erhalten ein führendes `'`
+ * innerhalb von Anführungszeichen. `\r`, `\n`, `,` und `"` werden gequotet.
+ */
+export function csvEscape(value: CsvCell): string {
+  if (value === null) return '';
+  if (typeof value !== 'string') return String(value);
+
+  const neutralized = needsFormulaNeutralization(value);
+  const safe = neutralized ? `'${value}` : value;
+  if (neutralized || /[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
 }
 
 function rowsToCsv(headers: readonly string[], rows: readonly CsvCell[][]): string {
@@ -107,6 +127,7 @@ export function scoresToCsv(assessments: readonly Assessment[]): string {
 export function sessionsToCsv(sessions: readonly TrainingSession[]): string {
   const headers = [
     'sessionId',
+    'mode',
     'sessionDay',
     'timestamp',
     'exerciseId',
@@ -122,35 +143,38 @@ export function sessionsToCsv(sessions: readonly TrainingSession[]): string {
 
   const rows: CsvCell[][] = sessions
     .filter((s) => s.status !== 'in-progress')
-    .flatMap((s) =>
-    s.exercises.map((e) => [
-      s.id,
-      s.sessionDay,
-      s.timestamp.toISOString(),
-      e.exerciseId,
-      e.levelsCompleted,
-      e.highestLevel,
-      e.trials,
-      e.correct,
-      e.errors,
-      e.missed,
-      e.trialToAdvanceRate,
-      e.durationMs,
-    ]),
-  );
+    .flatMap((s) => {
+      const mode = s.mode ?? (s.sessionDay === 0 ? 'standalone' : 'training');
+      return s.exercises.map((e) => [
+        s.id,
+        mode,
+        s.sessionDay,
+        s.timestamp.toISOString(),
+        e.exerciseId,
+        e.levelsCompleted,
+        e.highestLevel,
+        e.trials,
+        e.correct,
+        e.errors,
+        e.missed,
+        e.trialToAdvanceRate,
+        e.durationMs,
+      ]);
+    });
 
   return rowsToCsv(headers, rows);
 }
 
 /** Vollständiger Rohdaten-Export als JSON-serialisierbares Objekt (Zeitstempel als ISO-Strings). */
 export function buildFullExportJson(
-  child: Pick<Child, 'displayName' | 'ageGroup' | 'studyGroup'>,
+  child: Pick<Child, 'id' | 'displayName' | 'ageGroup' | 'studyGroup'>,
   assessments: readonly Assessment[],
   sessions: readonly TrainingSession[],
 ): unknown {
   return {
     exportedAt: new Date().toISOString(),
     child: {
+      id: child.id,
       displayName: child.displayName,
       ageGroup: child.ageGroup,
       studyGroup: child.studyGroup ?? null,
@@ -177,7 +201,7 @@ export function downloadTextFile(filename: string, content: string, mimeType: st
   URL.revokeObjectURL(url);
 }
 
-/** Dateiname-sicherer Slug aus dem Anzeigenamen (kein Datenschutzrisiko: Pseudonym erlaubt). */
+/** Dateiname-sicherer Slug aus einer Kennung. */
 export function slugifyFilename(name: string): string {
   return (
     name
@@ -186,4 +210,10 @@ export function slugifyFilename(name: string): string {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'kind'
   );
+}
+
+/** Pseudonymisiertes Dateinamen-Präfix auf Basis der Kind-ID (kein Klarnamen-PII). */
+export function buildExportFilePrefix(childId: string): string {
+  const safeId = slugifyFilename(childId).slice(0, 8) || 'kind';
+  return `mindcat-${safeId}`;
 }
