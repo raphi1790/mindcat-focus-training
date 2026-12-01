@@ -107,7 +107,7 @@ async function main(): Promise<void> {
   const useEmulator = values.emulator || Boolean(process.env.FIRESTORE_EMULATOR_HOST);
   if (useEmulator) {
     const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
-    const [host, portStr] = firestoreHost.split(':');
+    const [host = '127.0.0.1', portStr = '8080'] = firestoreHost.split(':');
     connectFirestoreEmulator(db, host, parseInt(portStr || '8080', 10));
 
     const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099';
