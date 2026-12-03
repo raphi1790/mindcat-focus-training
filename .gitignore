@@ -35,9 +35,13 @@ env/.env.*
 firestore-debug.log
 firebase-debug.log
 ui-debug.log
-.vite/deps/_metadata.json
-# Local Agent Worktrees
-.worktrees/
 
+# Build & TypeScript Caches
+.vite/
+*.tsbuildinfo
+
+# Local Agent Worktrees & Tooling
+.worktrees/
 .agents/
+.claude/
 .firebase/
