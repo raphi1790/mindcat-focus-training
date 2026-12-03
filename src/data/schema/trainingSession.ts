@@ -29,6 +29,8 @@ export const perLevelStatsSchema = z.object({
   trials: z.number().int().nonnegative(),
   correct: z.number().int().nonnegative(),
   errors: z.number().int().nonnegative(),
+  /** Verpasste Trials (Timeouts) auf diesem Level; optional für Alt-Dokumente. */
+  missed: z.number().int().nonnegative().optional(),
 });
 export type PerLevelStats = z.infer<typeof perLevelStatsSchema>;
 
@@ -49,6 +51,8 @@ export const exerciseProgressStateSchema = z.object({
   perLevel: z.array(perLevelStatsSchema),
   done: z.boolean(),
   durationMs: z.number().nonnegative().optional(),
+  /** Kompakte Roh-Trial-Logs; im Checkpoint mitgeführt, damit Reloads keine Logs verlieren. */
+  rawEvents: z.array(z.record(z.string(), z.unknown())).optional(),
 });
 export type ExerciseProgressStateShape = z.infer<typeof exerciseProgressStateSchema>;
 

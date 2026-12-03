@@ -16,6 +16,12 @@ interface ErrorBoundaryProps {
   children: ReactNode;
   /** Zurück zum Dashboard (der Aufrufer räumt die Sitzungsansicht auf). */
   onReset: () => void;
+  /**
+   * Gibt es während des aktuellen Laufs Mid-Run-Checkpoints?
+   * `true` (Default) für Trainingsübungen, `false` für atomare Läufe wie Child ANT,
+   * damit keine falsche Speicher-Garantie angezeigt wird.
+   */
+  hasCheckpoints?: boolean;
 }
 
 interface ErrorBoundaryState {
@@ -41,13 +47,24 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
 
   render(): ReactNode {
     if (this.state.error) {
-      return <ErrorFallback onReset={this.handleReset} />;
+      return (
+        <ErrorFallback
+          onReset={this.handleReset}
+          hasCheckpoints={this.props.hasCheckpoints ?? true}
+        />
+      );
     }
     return this.props.children;
   }
 }
 
-function ErrorFallback({ onReset }: { onReset: () => void }) {
+function ErrorFallback({
+  onReset,
+  hasCheckpoints,
+}: {
+  onReset: () => void;
+  hasCheckpoints: boolean;
+}) {
   useConfirmInput(onReset);
 
   return (
@@ -56,8 +73,9 @@ function ErrorFallback({ onReset }: { onReset: () => void }) {
         <div className="text-7xl mb-4">🙈</div>
         <h2 className="text-3xl font-bold text-slate-800 mb-2">Hoppla…</h2>
         <p className="text-slate-600 mb-8">
-          Da ist etwas schiefgelaufen. Kein Problem — dein Fortschritt ist gespeichert. Du kannst
-          gleich weitermachen.
+          {hasCheckpoints
+            ? "Da ist etwas schiefgelaufen. Kein Problem — dein Fortschritt ist gespeichert. Du kannst gleich weitermachen."
+            : "Da ist etwas schiefgelaufen. Laufende Eingaben dieses Tests konnten leider nicht zwischengespeichert werden — bitte starte den Test nach der Rückkehr erneut."}
         </p>
         <button
           onClick={onReset}

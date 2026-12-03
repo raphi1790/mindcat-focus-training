@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { createChild, listChildren, setChildArchived, updateChild } from '../data/firestore';
+import {
+  createChild,
+  listChildren,
+  setChildArchived,
+  updateChild,
+  type ChildUpdateInput,
+} from '../data/firestore';
 import type { Child, ChildInput } from '../data/schema';
 
 /**
@@ -12,7 +18,7 @@ export interface UseChildrenResult {
   error: string | null;
   reload: () => Promise<void>;
   addChild: (input: ChildInput) => Promise<string>;
-  editChild: (childId: string, input: Partial<ChildInput>) => Promise<void>;
+  editChild: (childId: string, input: ChildUpdateInput) => Promise<void>;
   archiveChild: (childId: string) => Promise<void>;
   unarchiveChild: (childId: string) => Promise<void>;
 }
@@ -64,7 +70,7 @@ export function useChildren(
   );
 
   const editChild = useCallback(
-    async (childId: string, input: Partial<ChildInput>) => {
+    async (childId: string, input: ChildUpdateInput) => {
       if (!uid) throw new Error('Kein angemeldeter Betreuer.');
       await updateChild(uid, childId, input);
       await reload();

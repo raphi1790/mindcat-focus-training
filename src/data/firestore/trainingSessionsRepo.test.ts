@@ -122,6 +122,8 @@ describe('trainingSessionsRepo', () => {
           timestamp: 'SERVER_TIMESTAMP',
         }),
       );
+      const writtenPayload = mockAddDoc.mock.calls[0]?.[1] as { checkpoint?: Record<string, unknown> };
+      expect(writtenPayload.checkpoint).not.toHaveProperty('exerciseState');
     });
   });
 
@@ -331,8 +333,8 @@ describe('trainingSessionsRepo', () => {
     });
   });
 
-  describe('resetChildProgress (Issue #15)', () => {
-    it('löscht alle TrainingSession-Dokumente des Kindes', async () => {
+  describe('resetChildProgress (Issue #15 / #69)', () => {
+    it('löscht ausschließlich TrainingSession-Dokumente und tastet Assessments nicht an', async () => {
       const docRefs = [
         { ref: { path: 'users/u1/children/c1/trainingSessions/s1' } },
         { ref: { path: 'users/u1/children/c1/trainingSessions/s2' } },
@@ -341,24 +343,10 @@ describe('trainingSessionsRepo', () => {
 
       await resetChildProgress('u1', 'c1');
 
+      expect(mockGetDocs).toHaveBeenCalledTimes(1);
       expect(mockDeleteDoc).toHaveBeenCalledTimes(2);
       expect(mockDeleteDoc).toHaveBeenCalledWith(docRefs[0]!.ref);
       expect(mockDeleteDoc).toHaveBeenCalledWith(docRefs[1]!.ref);
-    });
-
-    it('löscht optional auch alle Assessment-Dokumente', async () => {
-      const sessionDocRefs = [{ ref: { path: 'users/u1/children/c1/trainingSessions/s1' } }];
-      const assessmentDocRefs = [{ ref: { path: 'users/u1/children/c1/assessments/a1' } }];
-
-      mockGetDocs
-        .mockResolvedValueOnce({ docs: sessionDocRefs })
-        .mockResolvedValueOnce({ docs: assessmentDocRefs });
-
-      await resetChildProgress('u1', 'c1', { resetAssessments: true });
-
-      expect(mockDeleteDoc).toHaveBeenCalledTimes(2);
-      expect(mockDeleteDoc).toHaveBeenCalledWith(sessionDocRefs[0]!.ref);
-      expect(mockDeleteDoc).toHaveBeenCalledWith(assessmentDocRefs[0]!.ref);
     });
   });
 });

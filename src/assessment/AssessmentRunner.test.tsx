@@ -56,6 +56,8 @@ const sampleResult: AntRunResult = {
 
 describe("AssessmentRunner", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
     vi.spyOn(soundManager, "play").mockImplementation(() => {});
     vi.mocked(firestore.addAssessment).mockResolvedValue("doc-id-123" as never);
     mockComplete = null;
@@ -64,6 +66,7 @@ describe("AssessmentRunner", () => {
   });
 
   afterEach(() => {
+    localStorage.clear();
     cleanup();
     vi.restoreAllMocks();
   });
@@ -233,7 +236,105 @@ describe("AssessmentRunner", () => {
       fireEvent.keyDown(window, { key: "Enter" });
     });
 
-    // Jetzt im Done-Screen
+    // Jetzt im Done-Screen und lokales Backup bereinigt
     expect(screen.getByText("Großartig gemacht!")).toBeDefined();
+    expect(localStorage.getItem("mindcat:pending-assessment:u1:c1")).toBeNull();
+  });
+
+  it("puffert Ergebnis in localStorage, bietet JSON-Notfall-Download, Ausstieg mit Bestätigung und Recovery bei erneutem Mount", async () => {
+    const onFinished = vi.fn();
+    const onCancel = vi.fn();
+    const createObjectURLSpy = vi.fn(() => "blob:mock");
+    const revokeObjectURLSpy = vi.fn();
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: createObjectURLSpy,
+      revokeObjectURL: revokeObjectURLSpy,
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    vi.mocked(firestore.addAssessment).mockRejectedValueOnce(new Error("Offline"));
+
+    const { unmount } = render(
+      <AssessmentRunner
+        uid="u1"
+        childId="c1"
+        ageGroup={4}
+        phase="baseline"
+        onFinished={onFinished}
+        onCancel={onCancel}
+      />,
+    );
+
+    await act(async () => {
+      mockComplete!(sampleResult);
+    });
+
+    // Lokales Backup in localStorage vorhanden
+    expect(localStorage.getItem("mindcat:pending-assessment:u1:c1")).not.toBeNull();
+
+    // (a) JSON-Notfall-Download auslösbar
+    fireEvent.click(screen.getByRole("button", { name: /Notfall-Backup als JSON herunterladen/i }));
+    expect(createObjectURLSpy).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURLSpy).toHaveBeenCalledWith("blob:mock");
+
+    // (b) Sekundärer Ausweg mit Bestätigung
+    fireEvent.click(screen.getByRole("button", { name: /Abbrechen \/ Zurück zum Dashboard/i }));
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Ja, zurück zum Dashboard/i }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    unmount();
+
+    // Nächster Mount erkennt das offene Backup und bietet Wiederherstellung an
+    vi.mocked(firestore.addAssessment).mockResolvedValueOnce("recovered-doc-id" as never);
+    render(
+      <AssessmentRunner
+        uid="u1"
+        childId="c1"
+        ageGroup={4}
+        phase="baseline"
+        onFinished={onFinished}
+        onCancel={onCancel}
+      />,
+    );
+
+    expect(screen.getByText("Ungespeichertes Ergebnis gefunden")).toBeDefined();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Jetzt in Datenbank speichern/i }));
+    });
+
+    expect(firestore.addAssessment).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Großartig gemacht!")).toBeDefined();
+    expect(localStorage.getItem("mindcat:pending-assessment:u1:c1")).toBeNull();
+
+    vi.unstubAllGlobals();
+  });
+
+  it("registriert beforeunload-Warnung während aktivem Lauf und räumt sie nach Abschluss auf", async () => {
+    render(
+      <AssessmentRunner
+        uid="u1"
+        childId="c1"
+        ageGroup={4}
+        phase="baseline"
+        onFinished={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    const runningEvent = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(runningEvent);
+    expect(runningEvent.defaultPrevented).toBe(true);
+
+    await act(async () => {
+      mockComplete!(sampleResult);
+    });
+
+    const doneEvent = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(doneEvent);
+    expect(doneEvent.defaultPrevented).toBe(false);
   });
 });

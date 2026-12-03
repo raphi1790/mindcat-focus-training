@@ -22,7 +22,7 @@ describe('applyTrialOutcome — a/b/c-Advancement (Side-Parameter)', () => {
     expect(state.level).toBe(2);
     expect(state.streak).toBe(0);
     expect(state.perLevel).toHaveLength(2);
-    expect(state.perLevel[0]).toEqual({ level: 1, trials: 3, correct: 3, errors: 0 });
+    expect(state.perLevel[0]).toEqual({ level: 1, trials: 3, correct: 3, errors: 0, missed: 0 });
   });
 
   it('ein Fehler setzt den Streak zurück, ohne Level-Aufstieg', () => {
@@ -33,16 +33,17 @@ describe('applyTrialOutcome — a/b/c-Advancement (Side-Parameter)', () => {
     expect(state.level).toBe(1);
     expect(state.streak).toBe(0);
     expect(state.errors).toBe(1);
-    expect(state.perLevel[0]).toEqual({ level: 1, trials: 3, correct: 2, errors: 1 });
+    expect(state.perLevel[0]).toEqual({ level: 1, trials: 3, correct: 2, errors: 1, missed: 0 });
   });
 
-  it('missed zählt separat von error, setzt den Streak aber ebenfalls zurück', () => {
+  it('missed zählt separat von error (auch in perLevel), setzt den Streak aber ebenfalls zurück', () => {
     let state = createExerciseProgress();
     state = applyTrialOutcome(state, SIDE_CONFIG, { result: 'correct' });
     state = applyTrialOutcome(state, SIDE_CONFIG, { result: 'missed' });
     expect(state.missed).toBe(1);
     expect(state.errors).toBe(0);
     expect(state.streak).toBe(0);
+    expect(state.perLevel[0]).toEqual({ level: 1, trials: 2, correct: 1, errors: 0, missed: 1 });
   });
 
   it('schließt erst ab, wenn auf dem letzten Level der Streak UND minTrials erreicht sind', () => {
@@ -173,6 +174,25 @@ describe('finalizeExerciseResult', () => {
       durationMs: 12345,
       perLevel: state.perLevel,
       rawEvents: undefined,
+    });
+  });
+
+  it('zählt bei Standalone-Einstieg auf initialLevel > 1 nur tatsächlich absolvierte Level (levelsCompleted = 1, highestLevel = 7)', () => {
+    let state = createExerciseProgress(7);
+    for (let i = 0; i < 21; i++) {
+      state = applyTrialOutcome(state, SIDE_CONFIG, { result: 'correct' }, { hit: 'grass' });
+    }
+    expect(state.done).toBe(true);
+    const result = finalizeExerciseResult('side', state, 10000);
+    expect(result.levelsCompleted).toBe(1);
+    expect(result.highestLevel).toBe(7);
+    expect(result.trialToAdvanceRate).toBe(21);
+    expect(result.rawEvents).toHaveLength(21);
+    expect(result.rawEvents?.[0]).toEqual({
+      trialIndex: 0,
+      level: 7,
+      result: 'correct',
+      hit: 'grass',
     });
   });
 });

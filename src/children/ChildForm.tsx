@@ -44,7 +44,13 @@ export default function ChildForm({ initial, submitLabel, onSubmit, onCancel }: 
 
     setSubmitting(true);
     try {
-      await onSubmit(result.data);
+      // Explizite Keys für optionale Felder beibehalten, damit `updateChild`
+      // zurückgesetzte Auswahlwerte ("Keine Angabe") per Firestore `deleteField()` löscht.
+      await onSubmit({
+        ...result.data,
+        sex: sex === '' ? undefined : result.data.sex,
+        studyGroup: studyGroup === '' ? undefined : result.data.studyGroup,
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.');
     } finally {

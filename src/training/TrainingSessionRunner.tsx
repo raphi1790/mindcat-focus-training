@@ -5,6 +5,13 @@ import {
   startTrainingSession,
   updateTrainingSessionProgress,
 } from '../data/firestore';
+import {
+  clearPendingTrainingSession,
+  downloadEmergencyBackup,
+  loadPendingTrainingSession,
+  savePendingTrainingSession,
+  useBeforeUnloadWarning,
+} from '../data/localBackup';
 import type { AgeGroup, ExerciseId, ExerciseResult, TrainingSessionInput } from '../data/schema';
 import { useConfirmInput } from '../platform/input';
 import { Confetti, soundManager } from '../ui';
@@ -87,6 +94,13 @@ export default function TrainingSessionRunner({
   const sessionIdRef = useRef<string | null>(null);
   const initRef = useRef(false);
 
+  useBeforeUnloadWarning(
+    state.step === 'running' ||
+      state.step === 'reward' ||
+      state.step === 'saving' ||
+      state.step === 'saveError',
+  );
+
   // Beim Mount: laufende Sitzung fortsetzen oder neue anlegen. Läuft dank
   // `initRef` genau einmal (auch unter StrictMode); der einzige Async-Lauf
   // setzt den State der (persistenten) Instanz.
@@ -97,15 +111,25 @@ export default function TrainingSessionRunner({
     void (async () => {
       try {
         const existing = await findInProgressSession(uid, childId, sessionDay);
+        const pendingLocal = loadPendingTrainingSession(uid, childId, sessionDay);
         if (existing) {
           sessionIdRef.current = existing.id;
-          const results = existing.exercises;
+          const results =
+            pendingLocal && pendingLocal.exercises.length > existing.exercises.length
+              ? pendingLocal.exercises
+              : existing.exercises;
           const resumeIndex = results.length;
           if (resumeIndex >= exerciseIds.length) {
             // Alle Übungen bereits erledigt (Crash nach der letzten Übung, vor
             // dem Abschluss) → jetzt abschließen und feiern.
+            savePendingTrainingSession(uid, childId, sessionDay, {
+              ageGroupAtTest: ageGroup,
+              rngSeed: sessionSeed,
+              exercises: results,
+            });
             try {
               await completeTrainingSession(uid, childId, existing.id, results);
+              clearPendingTrainingSession(uid, childId, sessionDay);
               setState({ step: 'done', results });
             } catch (err) {
               setState({
@@ -157,7 +181,6 @@ export default function TrainingSessionRunner({
           exerciseIndex: index,
           exerciseId: exerciseIds[index]!,
           engineState,
-          exerciseState: engineState,
         },
       }).catch((err) => console.error('Checkpoint konnte nicht gespeichert werden', err));
       pendingUpdateRef.current = promise;
@@ -197,20 +220,27 @@ export default function TrainingSessionRunner({
               },
             }
           : { exercises: results };
-      void updateTrainingSessionProgress(uid, childId, sessionId, progress).catch((err) =>
+      const promise = updateTrainingSessionProgress(uid, childId, sessionId, progress).catch((err) =>
         console.error('Zwischenstand konnte nicht gespeichert werden', err),
       );
+      pendingUpdateRef.current = promise;
     },
     [uid, childId, exerciseIds],
   );
 
   const finish = useCallback(
     async (results: ExerciseResult[]) => {
+      savePendingTrainingSession(uid, childId, sessionDay, {
+        ageGroupAtTest: ageGroup,
+        rngSeed: sessionSeed,
+        exercises: results,
+      });
       setState({ step: 'saving', results });
       const sessionId = sessionIdRef.current;
       try {
         if (!sessionId) throw new Error('Keine aktive Sitzung');
         await completeTrainingSession(uid, childId, sessionId, results);
+        clearPendingTrainingSession(uid, childId, sessionDay);
         setState({ step: 'done', results });
       } catch (err) {
         console.error('Trainingssitzung konnte nicht abgeschlossen werden', err);
@@ -221,7 +251,22 @@ export default function TrainingSessionRunner({
         });
       }
     },
-    [uid, childId],
+    [uid, childId, sessionDay, ageGroup, sessionSeed],
+  );
+
+  const handleDownloadBackup = useCallback(
+    (results: ExerciseResult[]) => {
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      downloadEmergencyBackup(`mindcat-training-tag${sessionDay}-${dateStamp}.json`, {
+        exportedAt: new Date().toISOString(),
+        childId,
+        sessionDay,
+        ageGroupAtTest: ageGroup,
+        rngSeed: sessionSeed,
+        exercises: results,
+      });
+    },
+    [childId, sessionDay, ageGroup, sessionSeed],
   );
 
   // Vom Belohnungsschirm weiter — idempotent (Auto-Timer, Button und
@@ -298,7 +343,14 @@ export default function TrainingSessionRunner({
   }
 
   if (state.step === 'saveError') {
-    return <SessionSaveError message={state.message} onRetry={() => void finish(state.results)} />;
+    return (
+      <SessionSaveError
+        message={state.message}
+        onRetry={() => void finish(state.results)}
+        onDownload={() => handleDownloadBackup(state.results)}
+        onExit={handleCancel}
+      />
+    );
   }
 
   return <SessionCelebration sessionDay={sessionDay} results={state.results} onFinished={onFinished} />;
@@ -323,31 +375,79 @@ function SessionInitError({ message, onCancel }: { message: string; onCancel: ()
   );
 }
 
-/** Speicherfehler-Ansicht mit Bestätigungseingabe (Enter / Arcade) */
+/** Speicherfehler-Ansicht mit Retry, JSON-Notfall-Download & sicherem Ausstieg. */
 function SessionSaveError({
   message,
   onRetry,
+  onDownload,
+  onExit,
 }: {
   message: string;
   onRetry: () => void;
+  onDownload: () => void;
+  onExit: () => void;
 }) {
-  useConfirmInput(onRetry);
+  const [confirmingExit, setConfirmingExit] = useState(false);
+  useConfirmInput(onRetry, { enabled: !confirmingExit });
 
   return (
     <ScreenFrame>
       <div className="text-6xl mb-6">⚠️</div>
       <h2 className="text-3xl font-bold text-slate-800 mb-4">Speichern fehlgeschlagen</h2>
       <p className="text-slate-600 mb-2">
-        Die Ergebnisse sind noch im Speicher und gehen nicht verloren.
+        Die Ergebnisse wurden lokal zwischengespeichert und können zusätzlich als Notfall-Backup
+        heruntergeladen werden.
       </p>
-      <p className="text-sm text-slate-400 mb-8 break-words">{message}</p>
-      <button
-        onClick={onRetry}
-        className="w-full bg-purple-600 text-white font-bold py-4 rounded-2xl hover:bg-purple-700 transition-colors text-xl cursor-pointer"
-      >
-        Erneut versuchen
-      </button>
-      <p className="text-xs text-slate-400 mt-3">Arcade-Button oder Enter drücken</p>
+      <p className="text-sm text-slate-400 mb-6 break-words">{message}</p>
+      <div className="space-y-3">
+        <button
+          onClick={onRetry}
+          className="w-full bg-purple-600 text-white font-bold py-4 rounded-2xl hover:bg-purple-700 transition-colors text-xl cursor-pointer"
+        >
+          Erneut versuchen
+        </button>
+        <button
+          type="button"
+          onClick={onDownload}
+          className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-3 rounded-xl transition-colors cursor-pointer"
+        >
+          Notfall-Backup als JSON herunterladen
+        </button>
+
+        {confirmingExit ? (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900 space-y-3">
+            <p>
+              Wirklich zum Dashboard zurückkehren? Der bisherige Trainingsstand bleibt lokal und als
+              laufende Sitzung erhalten.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onExit}
+                className="flex-1 bg-amber-600 hover:bg-amber-700 text-white font-semibold py-2 rounded-lg cursor-pointer"
+              >
+                Ja, zurück zum Dashboard
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingExit(false)}
+                className="flex-1 border border-slate-300 bg-white text-slate-700 font-medium py-2 rounded-lg cursor-pointer"
+              >
+                Hier bleiben
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmingExit(true)}
+            className="w-full border border-slate-300 text-slate-600 font-medium py-2.5 rounded-xl hover:bg-slate-50 cursor-pointer"
+          >
+            Abbrechen / Zurück zum Dashboard
+          </button>
+        )}
+      </div>
+      <p className="text-xs text-slate-400 mt-3">Arcade-Button oder Enter drücken für Retry</p>
     </ScreenFrame>
   );
 }

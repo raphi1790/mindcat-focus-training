@@ -235,6 +235,15 @@ describe('exerciseProgressStateSchema (AP6)', () => {
       exerciseProgressStateSchema.parse({ ...createExerciseProgress(), level: 0 }),
     ).toThrow();
   });
+
+  it('parst rawEvents und perLevel.missed im Checkpoint-Zustand', () => {
+    const parsed = exerciseProgressStateSchema.parse({
+      ...createExerciseProgress(),
+      rawEvents: [{ trialIndex: 0, level: 1, result: 'correct', ts: 1200 }],
+    });
+    expect(parsed.rawEvents).toHaveLength(1);
+    expect(parsed.perLevel[0]?.missed).toBe(0);
+  });
 });
 
 describe('trainingSessionDocSchema (AP6)', () => {

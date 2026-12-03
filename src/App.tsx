@@ -198,7 +198,6 @@ function DashboardShell() {
         exerciseIndex: 0,
         exerciseId: standaloneExercise.id,
         engineState,
-        exerciseState: engineState,
       },
     }).catch((err) => console.error('Standalone-Checkpoint konnte nicht gespeichert werden', err));
     pendingStandaloneSaveRef.current = promise;
@@ -274,7 +273,7 @@ function DashboardShell() {
 
     return (
       <div className="fixed inset-0 bg-white z-50 overflow-hidden">
-        <ErrorBoundary onReset={handleErrorReset}>
+        <ErrorBoundary onReset={handleErrorReset} hasCheckpoints={view !== 'ASSESSMENT'}>
           {view === 'ASSESSMENT' && (
             <AssessmentRunner
               uid={uid}
