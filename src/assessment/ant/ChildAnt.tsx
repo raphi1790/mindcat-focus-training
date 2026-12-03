@@ -3,8 +3,8 @@ import HoldToExit from '../../ui/HoldToExit';
 import { useChoiceInput, useConfirmInput, type ChoiceEvent } from '../../platform/input';
 import { createRng } from '../../platform/rng';
 import { deadlineAfter, isAbort, nextPaint, now, waitMs } from '../../platform/timing';
-import type { AntConfig, AntScores, AssessmentQuality, Trial } from '../../data/schema';
-import { ANT_CONFIG, ANT_TIMINGS } from './config';
+import type { AgeGroup, AntConfig, AntScores, AssessmentQuality, Trial } from '../../data/schema';
+import { getAntConfigForAge } from './config';
 import { generatePracticeBlock, generateTestBlock, type PlannedTrial } from './trials';
 import { scoreAnt } from './scoring';
 import Fish, { type FishStatus } from './Fish';
@@ -14,13 +14,16 @@ import Fish, { type FishStatus } from './Fish';
  *
  * Wissenschaftliche Eckpunkte:
  *  - Trial-Sequenz vollständig seeded (Prop `seed`) → reproduzierbar.
- *  - Target-Onset wird nach dem tatsächlichen Paint gestempelt (Double-rAF,
- *    `nextPaint()`); RT = Eingabe-Zeitstempel − Onset, beide auf der
+ *  - Cue-, Post-Cue- und Target-Onset sind per Double-rAF (`nextPaint()`)
+ *    paint-synchronisiert; Cue-Dauer (150 ms) und Cue-Target-SOA (600 ms)
+ *    laufen über `deadlineAfter(cueOnset, ...)`.
+ *  - RT = Eingabe-Zeitstempel − Target-Onset, beide auf der
  *    performance-Timeline. Eingaben vor dem Onset-Stempel werden verworfen.
- *  - Antwortfenster `deadlineAfter(onset, 1700 ms)` — läuft relativ zum
+ *  - Kohorten-spezifisches Antwortfenster `deadlineAfter(onset, targetMaxMs)`
+ *    (6J: 1700 ms / 4050 ms; 4J: 2500 ms / 4850 ms) — läuft relativ zum
  *    Onset, nicht zur Aufrufzeit.
  *  - Feedback nur im Übungsblock; im Testblock füllt ein neutrales
- *    Post-Target-Intervall den Trial auf konstante ~4050 ms auf
+ *    Post-Target-Intervall den Trial auf konstante `totalTrialMs` auf
  *    (d4 = total − verbraucht). Belohnung im Test nur block-weise (Pausen).
  *  - Vollständiges Trial-Log der Testblöcke; Scoring inkl. Exclusion-Regel.
  */
@@ -36,6 +39,10 @@ export interface AntRunResult {
 interface ChildAntProps {
   /** RNG-Seed des Laufs; wird unverändert in `rngSeed` zurückgegeben. */
   seed: string;
+  /** Altersgruppe für kohorten-spezifische Timings (Default: 6 Jahre). */
+  ageGroup?: AgeGroup;
+  /** Explizite Konfiguration; überschreibt die aus `ageGroup` abgeleitete. */
+  config?: AntConfig;
   onComplete: (result: AntRunResult) => void;
   onCancel: () => void;
 }
@@ -59,7 +66,19 @@ function abortError(): DOMException {
   return new DOMException('ANT run aborted', 'AbortError');
 }
 
-export default function ChildAnt({ seed, onComplete, onCancel }: ChildAntProps) {
+export default function ChildAnt({
+  seed,
+  ageGroup = 6,
+  config,
+  onComplete,
+  onCancel,
+}: ChildAntProps) {
+  const fallbackConfig = getAntConfigForAge(ageGroup);
+  const activeConfig = config ?? fallbackConfig;
+  const totalTrialMs = activeConfig.timings.totalTrialMs ?? fallbackConfig.timings.totalTrialMs;
+  const practiceFeedbackMs =
+    activeConfig.timings.practiceFeedbackMs ?? fallbackConfig.timings.practiceFeedbackMs;
+
   const [display, setDisplay] = useState<Display>({ kind: 'pause', upcomingBlock: 0 });
 
   // Kommunikation zwischen Event-Handlern und dem async Trial-Loop:
@@ -121,7 +140,7 @@ export default function ChildAnt({ seed, onComplete, onCancel }: ChildAntProps) 
       const rawTrials: Trial[] = [];
       let testTrialIndex = 0;
 
-      for (let block = 0; block <= ANT_CONFIG.testBlocks; block++) {
+      for (let block = 0; block <= activeConfig.testBlocks; block++) {
         setDisplay({ kind: 'pause', upcomingBlock: block });
         await awaitContinue();
 
@@ -134,11 +153,24 @@ export default function ChildAnt({ seed, onComplete, onCancel }: ChildAntProps) 
           setDisplay({ ...base, phase: 'fixation', feedback: null });
           await waitMs(trial.fixationMs, signal);
 
+          const cueScheduled = now();
           setDisplay({ ...base, phase: 'cue', feedback: null });
-          await waitMs(ANT_TIMINGS.cueMs, signal);
+          const cueOnset = await nextPaint(signal);
+          // Double-rAF-Latenz (typ. 16–33 ms) gekappt vorhalten, damit Cue-Dauer
+          // (150 ms) und Cue-Target-SOA (600 ms) nicht um volle Paint-Frames wachsen.
+          const paintLeadMs = Math.min(Math.max(0, cueOnset - cueScheduled), 50);
+          await deadlineAfter(cueOnset, Math.max(0, activeConfig.timings.cueMs - paintLeadMs), signal);
 
           setDisplay({ ...base, phase: 'postcue', feedback: null });
-          await waitMs(ANT_TIMINGS.postCueFixationMs, signal);
+          await nextPaint(signal);
+          await deadlineAfter(
+            cueOnset,
+            Math.max(
+              0,
+              activeConfig.timings.cueMs + activeConfig.timings.postCueFixationMs - paintLeadMs,
+            ),
+            signal,
+          );
 
           // Antwort-Promise VOR dem Onset registrieren (keine Lücke zwischen
           // Stempel und Lauschen); Eingaben vor dem Stempel filtert der
@@ -153,7 +185,7 @@ export default function ChildAnt({ seed, onComplete, onCancel }: ChildAntProps) 
 
           const response = await Promise.race([
             responsePromise,
-            deadlineAfter(onset, ANT_TIMINGS.targetMaxMs, signal).then(() => null),
+            deadlineAfter(onset, activeConfig.timings.targetMaxMs, signal).then(() => null),
           ]);
           onsetRef.current = null;
           pendingResponseRef.current = null;
@@ -181,9 +213,9 @@ export default function ChildAnt({ seed, onComplete, onCancel }: ChildAntProps) 
             const feedback: FeedbackKind =
               correct === true ? 'correct' : correct === false ? 'wrong' : 'missed';
             setDisplay({ ...base, phase: 'feedback', feedback });
-            await waitMs(ANT_TIMINGS.practiceFeedbackMs, signal);
+            await waitMs(practiceFeedbackMs, signal);
           } else {
-            const remainingMs = ANT_TIMINGS.totalTrialMs - (now() - trialStart);
+            const remainingMs = totalTrialMs - (now() - trialStart);
             setDisplay({ ...base, phase: 'iti', feedback: null });
             await waitMs(Math.max(0, remainingMs), signal);
           }
@@ -191,7 +223,7 @@ export default function ChildAnt({ seed, onComplete, onCancel }: ChildAntProps) 
       }
 
       const { scores, quality } = scoreAnt(rawTrials);
-      onCompleteRef.current({ rngSeed: seed, config: ANT_CONFIG, scores, quality, rawTrials });
+      onCompleteRef.current({ rngSeed: seed, config: activeConfig, scores, quality, rawTrials });
     };
 
     run().catch((err: unknown) => {
@@ -201,27 +233,30 @@ export default function ChildAnt({ seed, onComplete, onCancel }: ChildAntProps) 
     });
 
     return () => controller.abort();
-  }, [seed]);
+  }, [seed, activeConfig, totalTrialMs, practiceFeedbackMs]);
 
   if (display.kind === 'pause') {
     return (
       <PauseScreen
         upcomingBlock={display.upcomingBlock}
+        testBlocks={activeConfig.testBlocks}
         onContinue={() => continueRef.current?.()}
         onCancel={onCancel}
       />
     );
   }
 
-  return <TrialScreen display={display} onCancel={onCancel} />;
+  return <TrialScreen display={display} testBlocks={activeConfig.testBlocks} onCancel={onCancel} />;
 }
 
 function PauseScreen({
   upcomingBlock,
+  testBlocks,
   onContinue,
   onCancel,
 }: {
   upcomingBlock: number;
+  testBlocks: number;
   onContinue: () => void;
   onCancel: () => void;
 }) {
@@ -251,7 +286,7 @@ function PauseScreen({
             <div className="text-6xl mb-6">🎉</div>
             <h2 className="text-4xl font-bold text-slate-800 mb-4">Übung geschafft!</h2>
             <p className="text-xl text-slate-600 mb-8">
-              Jetzt geht das richtige Spiel los: 3 Runden. Gib dein Bestes!
+              Jetzt geht das richtige Spiel los: {testBlocks} Runden. Gib dein Bestes!
             </p>
           </>
         ) : (
@@ -259,7 +294,7 @@ function PauseScreen({
             <div className="text-6xl mb-6">🏆</div>
             <h2 className="text-4xl font-bold text-slate-800 mb-4">Super gemacht!</h2>
             <p className="text-xl text-slate-600 mb-8">
-              Runde {upcomingBlock - 1} von {ANT_CONFIG.testBlocks} geschafft. Ruh dich kurz aus —
+              Runde {upcomingBlock - 1} von {testBlocks} geschafft. Ruh dich kurz aus —
               weiter geht&rsquo;s, wenn du bereit bist.
             </p>
           </>
@@ -278,9 +313,11 @@ function PauseScreen({
 
 function TrialScreen({
   display,
+  testBlocks,
   onCancel,
 }: {
   display: Extract<Display, { kind: 'trial' }>;
+  testBlocks: number;
   onCancel: () => void;
 }) {
   const { block, trialIndex, trialCount, trial, phase, feedback } = display;
@@ -299,7 +336,7 @@ function TrialScreen({
 
       {/* Dezenter Fortschritts-HUD (kein belohnendes Element im Testblock) */}
       <div className="absolute top-8 left-8 text-lg font-semibold text-slate-300">
-        {isPractice ? 'Übung' : `Runde ${block} / ${ANT_CONFIG.testBlocks}`}
+        {isPractice ? 'Übung' : `Runde ${block} / ${testBlocks}`}
         <span className="ml-4 font-normal">
           {trialIndex + 1} / {trialCount}
         </span>

@@ -21,10 +21,13 @@ Um wissenschaftlich belastbare, reproduzierbare und vergleichbare Daten zu erheb
   * Flanker: neutral, congruent, incongruent.
   * Blöcke: 1 Übungsblock (24 Trials mit Feedback) + 3 Testblöcke (je 48 = 144 Trials ohne Per-Trial-Feedback).
 * **Timing & Präzision**:
-  * Fixation: 400–1600 ms variabel. Cue: 150 ms. Post-Cue-Fixation: 450 ms. Target: max. 1700 ms.
+  * Fixation: 400–1600 ms variabel. Cue: 150 ms. Post-Cue-Fixation: 450 ms (Cue-Target-SOA: 600 ms, Paint-synchronisiert via `nextPaint` + `deadlineAfter`).
+  * Target-Antwortfenster (`targetMaxMs`) & Gesamt-Trial-Dauer (`totalTrialMs`) kohorten-spezifisch (`getAntConfigForAge`):
+    * **Kohorte 6 Jahre**: `targetMaxMs = 1700 ms`, `totalTrialMs = 4050 ms` (kanonisch nach Rueda et al., 2004; Worst Case 3900 ms → Post-Target-ITI ≥ 150 ms).
+    * **Kohorte 4 Jahre**: `targetMaxMs = 2500 ms`, `totalTrialMs = 4850 ms` (Rueda et al., 2005, Tabelle 1: normative Overall-RT 1500–1900 ms, inkongruent > 1800 ms; Worst Case 4700 ms → Post-Target-ITI ≥ 150 ms).
   * RT-Messung: Onset-genau nach tatsächlichem Paint via `requestAnimationFrame` + `performance.now()`.
 * **Scoring & Ausschluss**:
-  * Median-RT korrekter Trials je Bedingung.
+  * Median-RT valider korrekter Trials (`rt >= 200 ms`) je Bedingung. Antizipatorische Antworten (`rt < 200 ms`) gelten weder in RT-Medianen noch in `accuracyByCondition` als korrekte Treffer und zählen in `overallErrorRate` als ungültig/fehlerhaft.
   * Conflict: $RT_{incongruent} - RT_{congruent}$; Alerting: $RT_{no-cue} - RT_{double-cue}$; Orienting: $RT_{center-cue} - RT_{spatial-cue}$.
   * **Exclusion**: Fehlerrate > 40 % führt zum Ausschluss (`quality.excluded = true`).
 

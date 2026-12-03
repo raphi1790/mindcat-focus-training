@@ -3,8 +3,8 @@ import { progressLabel } from './progressLabel';
 import { computeChildProgress } from '../data/progress';
 
 describe('progressLabel', () => {
-  it('neues Kind → Einstufungstest steht an', () => {
-    expect(progressLabel(computeChildProgress([], []))).toBe('Einstufungstest steht an');
+  it('neues Kind → Eingangstest steht an', () => {
+    expect(progressLabel(computeChildProgress([], []))).toBe('Eingangstest steht an');
   });
 
   it('mitten im Training → nennt den nächsten Tag', () => {

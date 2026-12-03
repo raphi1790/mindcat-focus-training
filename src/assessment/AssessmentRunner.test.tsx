@@ -2,8 +2,9 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as firestore from "../data/firestore";
+import type { AgeGroup } from "../data/schema";
 import { soundManager } from "../ui";
-import { ANT_CONFIG, type AntRunResult } from "./ant";
+import { getAntConfigForAge, type AntRunResult } from "./ant";
 import AssessmentRunner from "./AssessmentRunner";
 
 vi.mock("../data/firestore", () => ({
@@ -12,18 +13,22 @@ vi.mock("../data/firestore", () => ({
 
 let mockComplete: ((result: AntRunResult) => void) | null = null;
 let mockCancel: (() => void) | null = null;
+let mockAgeGroup: AgeGroup | undefined;
 
 vi.mock("./ant", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./ant")>();
   return {
     ...actual,
     ChildAnt: ({
+      ageGroup,
       onComplete,
       onCancel,
     }: {
+      ageGroup?: AgeGroup;
       onComplete: (r: AntRunResult) => void;
       onCancel: () => void;
     }) => {
+      mockAgeGroup = ageGroup;
       mockComplete = onComplete;
       mockCancel = onCancel;
       return <div data-testid="child-ant">Child ANT Running</div>;
@@ -33,7 +38,7 @@ vi.mock("./ant", async (importOriginal) => {
 
 const sampleResult: AntRunResult = {
   rngSeed: "test-seed-123",
-  config: ANT_CONFIG,
+  config: getAntConfigForAge(4),
   scores: {
     overallRT: 1420,
     conflictRT: 180,
@@ -55,6 +60,7 @@ describe("AssessmentRunner", () => {
     vi.mocked(firestore.addAssessment).mockResolvedValue("doc-id-123" as never);
     mockComplete = null;
     mockCancel = null;
+    mockAgeGroup = undefined;
   });
 
   afterEach(() => {
@@ -62,7 +68,7 @@ describe("AssessmentRunner", () => {
     vi.restoreAllMocks();
   });
 
-  it("rendert während des Tests den ChildAnt-Screen", () => {
+  it("rendert während des Tests den ChildAnt-Screen und leitet ageGroup weiter", () => {
     const onFinished = vi.fn();
     const onCancel = vi.fn();
 
@@ -78,6 +84,7 @@ describe("AssessmentRunner", () => {
     );
 
     expect(screen.getByTestId("child-ant")).toBeDefined();
+    expect(mockAgeGroup).toBe(4);
   });
 
   it("leitet onCancel an ChildAnt weiter", () => {
@@ -120,7 +127,7 @@ describe("AssessmentRunner", () => {
       mockComplete!(sampleResult);
     });
 
-    // Firestore-Speicherung verifizieren
+    // Firestore-Speicherung verifizieren (inkl. persistierter Config)
     expect(firestore.addAssessment).toHaveBeenCalledWith(
       "u1",
       "c1",
@@ -128,6 +135,7 @@ describe("AssessmentRunner", () => {
         phase: "baseline",
         ageGroupAtTest: 4,
         rngSeed: "test-seed-123",
+        config: getAntConfigForAge(4),
       })
     );
 

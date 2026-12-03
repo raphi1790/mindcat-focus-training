@@ -185,9 +185,9 @@ describe('scoreAnt — Antizipatorischer RT-Filter (< 200 ms)', () => {
     expect(ANTICIPATORY_RT_THRESHOLD_MS).toBe(200);
   });
 
-  it('schließt Trials mit RT < 200 ms aus den RT-Medianen und validTrialCount aus', () => {
+  it('schließt Trials mit RT < 200 ms aus RT-Medianen, validTrialCount, accuracyByCondition und overallErrorRate als gültige Treffer aus', () => {
     const trials: Trial[] = [
-      makeTrial({ cue: 'none', flanker: 'congruent', rt: 150 }), // < 200ms antizipatorisch (ignoriert für RT)
+      makeTrial({ cue: 'none', flanker: 'congruent', rt: 150 }), // < 200ms antizipatorisch (ungültig)
       ...coveringCorrectTrials(),
     ];
     const { scores, quality } = scoreAnt(trials);
@@ -198,7 +198,48 @@ describe('scoreAnt — Antizipatorischer RT-Filter (< 200 ms)', () => {
     expect(scores.alertingRT).toBe(225);
     // validTrialCount zählt nur korrekte Trials mit RT >= 200 ms (6 von 7):
     expect(quality.validTrialCount).toBe(6);
+    // Antizipatorische Antwort zählt als fehlerhaft/ungültig in overallErrorRate (1 von 7):
+    expect(scores.overallErrorRate).toBeCloseTo((1 / 7) * 100);
+    // Antizipatorische Antwort zählt NICHT als Treffer in accuracyByCondition:
+    expect(scores.accuracyByCondition['cue:none']).toBeCloseTo((2 / 3) * 100);
+    expect(scores.accuracyByCondition['flanker:congruent']).toBeCloseTo((3 / 4) * 100);
     expect(quality.excluded).toBe(false);
+  });
+
+  it('behandelt die Grenze exakt: rt = 199 ms ist ungültig, rt = 200 ms ist gültig', () => {
+    const trials: Trial[] = [
+      ...coveringCorrectTrials(),
+      makeTrial({ cue: 'central', flanker: 'neutral', rt: 199, correct: true }),
+      makeTrial({ cue: 'spatial', flanker: 'neutral', rt: 200, correct: true }),
+    ];
+    const { scores, quality } = scoreAnt(trials);
+
+    // 7 von 8 gültig (199 ms ausgeschlossen, 200 ms gültig):
+    expect(quality.validTrialCount).toBe(7);
+    expect(scores.overallErrorRate).toBeCloseTo((1 / 8) * 100);
+    expect(scores.accuracyByCondition['cue:central']).toBe(50); // 1 von 2
+    expect(scores.accuracyByCondition['cue:spatial']).toBe(100); // 2 von 2
+    expect(scores.accuracyByCondition['flanker:neutral']).toBe(50); // 1 von 2
+  });
+
+  it('fängt blindes Button-Mashing (< 200 ms, zufällig korrekt) über die > 40 %-Exclusion-Regel ab', () => {
+    const trials: Trial[] = [
+      ...coveringCorrectTrials(), // 6 gültige Trials
+      // 5 antizipatorische „Treffer" (5 / 11 = 45.45 % > 40 %):
+      makeTrial({ cue: 'none', flanker: 'neutral', rt: 50, correct: true }),
+      makeTrial({ cue: 'double', flanker: 'neutral', rt: 80, correct: true }),
+      makeTrial({ cue: 'central', flanker: 'neutral', rt: 120, correct: true }),
+      makeTrial({ cue: 'spatial', flanker: 'neutral', rt: 150, correct: true }),
+      makeTrial({ cue: 'none', flanker: 'neutral', rt: 190, correct: true }),
+    ];
+    const { scores, quality } = scoreAnt(trials);
+
+    expect(quality.validTrialCount).toBe(6);
+    expect(scores.overallErrorRate).toBeCloseTo((5 / 11) * 100);
+    expect(scores.overallErrorRate).toBeGreaterThan(EXCLUSION_ERROR_RATE_PERCENT);
+    expect(scores.accuracyByCondition['flanker:neutral']).toBe(0);
+    expect(quality.excluded).toBe(true);
+    expect(quality.reason).toContain('Fehlerrate');
   });
 
   it('schließt den Lauf aus, wenn durch den < 200 ms Filter eine Bedingung keine gültigen RTs mehr hat', () => {

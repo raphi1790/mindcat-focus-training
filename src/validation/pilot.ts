@@ -81,7 +81,7 @@ function runChild(ageGroup: AgeGroup, seed: string, clock: Date): PilotChildRepo
   const baselineInput = buildAssessmentInput(
     'baseline',
     ageGroup,
-    simulateAssessment(`${childSeed}:baseline`, presets.baseline),
+    simulateAssessment(`${childSeed}:baseline`, presets.baseline, ageGroup),
   );
   const baseline = toAssessment(baselineInput, `${childSeed}:baseline`, new Date(clock));
 
@@ -93,7 +93,7 @@ function runChild(ageGroup: AgeGroup, seed: string, clock: Date): PilotChildRepo
   const postInput = buildAssessmentInput(
     'post',
     ageGroup,
-    simulateAssessment(`${childSeed}:post`, presets.post),
+    simulateAssessment(`${childSeed}:post`, presets.post, ageGroup),
   );
   const post = toAssessment(postInput, `${childSeed}:post`, new Date(clock.getTime() + 6 * 86_400_000));
 
@@ -120,16 +120,20 @@ export function runPilot(seed = 'pilot-2026'): PilotReport {
   const clock = new Date('2026-07-20T09:00:00.000Z');
   const children = ([4, 6] as const).map((age) => runChild(age, seed, clock));
 
-  const exclusionSim = simulateAssessment(`${seed}:exclusion`, {
-    baseRT: 1200,
-    conflictEffect: 0,
-    alertingEffect: 0,
-    orientingEffect: 0,
-    rtJitter: 400,
-    errorBase: 0.5,
-    errorIncongruent: 0,
-    missProb: 0.02,
-  });
+  const exclusionSim = simulateAssessment(
+    `${seed}:exclusion`,
+    {
+      baseRT: 1200,
+      conflictEffect: 0,
+      alertingEffect: 0,
+      orientingEffect: 0,
+      rtJitter: 400,
+      errorBase: 0.5,
+      errorIncongruent: 0,
+      missProb: 0.02,
+    },
+    6,
+  );
   const exclusionDemo = toAssessment(
     buildAssessmentInput('baseline', 6, exclusionSim),
     `${seed}:exclusion`,

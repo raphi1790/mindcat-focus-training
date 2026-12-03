@@ -77,7 +77,14 @@ export default function AssessmentRunner({
   );
 
   if (state.step === "running") {
-    return <ChildAnt seed={seed} onComplete={(result) => void save(result)} onCancel={onCancel} />;
+    return (
+      <ChildAnt
+        seed={seed}
+        ageGroup={ageGroup}
+        onComplete={(result) => void save(result)}
+        onCancel={onCancel}
+      />
+    );
   }
 
   if (state.step === "saving") {

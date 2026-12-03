@@ -4,7 +4,7 @@ import type { ChildProgress } from '../data/progress';
 export function progressLabel(progress: ChildProgress): string {
   switch (progress.nextStep) {
     case 'baseline':
-      return 'Einstufungstest steht an';
+      return 'Eingangstest steht an';
     case 'training':
       return `Trainingstag ${progress.nextSessionDay} von 5`;
     case 'post':
