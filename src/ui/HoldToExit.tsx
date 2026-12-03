@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { connectedGamepads, exitComboPressedFromGamepad } from "../platform/input";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { useHoldToExitInput } from "../platform/input";
 
 /**
  * Kindersicherung zum Beenden (Plan §6.3): 3 Sekunden durchgehend halten —
- * per Maus/Touch auf dem Knopf, per Escape-Taste oder per Arcade-Kombination
- * (Buttons 0 & 1 gleichzeitig für 3s halten). Einzelne Tastendrücke bewirken nichts,
- * versehentliche Abbrüche sind damit ausgeschlossen. Bewusst ohne Sound/Animation-
- * Schnickschnack: wird auch im ANT verwendet (Test bleibt clean).
+ * per Pointer (Maus/Touch) auf dem Knopf, per Escape-Taste oder per Arcade-
+ * Kombination (Select+Start 8 & 9 oder Legacy-Buttons 0 & 1 gleichzeitig für 3 s).
+ * Einzelne Tastendrücke bewirken nichts, versehentliche Abbrüche sind damit
+ * ausgeschlossen. Bewusst ohne Sound/Animation-Schnickschnack: wird auch im ANT
+ * verwendet (Test bleibt clean).
  */
 
 const HOLD_MS = 3000;
@@ -47,61 +48,16 @@ export default function HoldToExit({ onExit, floating = true }: HoldToExitProps)
     }
   }, []);
 
-  // Escape gedrückt halten = gleicher 3-Sekunden-Halte-Mechanismus.
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.repeat) startHold();
-    };
-    const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.key === "Escape") cancelHold();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("keyup", handleKeyUp);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("keyup", handleKeyUp);
-    };
-  }, [startHold, cancelHold]);
+  const handlePointerDown = useCallback(
+    (e: PointerEvent<HTMLDivElement>) => {
+      if (typeof e.button === "number" && e.button !== 0) return;
+      startHold();
+    },
+    [startHold],
+  );
 
-  // Fenster-Fokusverlust sofort abfangen (verhindert hängengebliebenen Timer bei Fokusverlust)
-  useEffect(() => {
-    const handleBlur = () => {
-      cancelHold();
-    };
-    window.addEventListener("blur", handleBlur);
-    return () => {
-      window.removeEventListener("blur", handleBlur);
-    };
-  }, [cancelHold]);
-
-  // Arcade-Kombination: Polling auf gleichzeitiges Drücken von Button 0 & 1 für 3s
-  useEffect(() => {
-    let rafId: number;
-    let arcadeHolding = false;
-
-    const poll = () => {
-      const isCombo = connectedGamepads().some(exitComboPressedFromGamepad);
-
-      if (isCombo) {
-        if (!arcadeHolding) {
-          arcadeHolding = true;
-          startHold();
-        }
-      } else {
-        if (arcadeHolding) {
-          arcadeHolding = false;
-          cancelHold();
-        }
-      }
-
-      rafId = requestAnimationFrame(poll);
-    };
-
-    rafId = requestAnimationFrame(poll);
-    return () => {
-      cancelAnimationFrame(rafId);
-    };
-  }, [startHold, cancelHold]);
+  // Escape, Fokusverlust (blur/visibilitychange) & Gamepad-Kombi über platform/input
+  useHoldToExitInput({ onStart: startHold, onCancel: cancelHold });
 
   useEffect(() => {
     return () => {
@@ -112,15 +68,11 @@ export default function HoldToExit({ onExit, floating = true }: HoldToExitProps)
   return (
     <div
       className={`${floating ? "absolute top-6 right-6 z-50" : "relative"} w-16 h-16 flex items-center justify-center cursor-pointer touch-none select-none`}
-      onMouseDown={startHold}
-      onMouseUp={cancelHold}
-      onMouseLeave={cancelHold}
-      onTouchStart={(e) => {
-        e.preventDefault(); // Kontextmenü bei Long-Press verhindern
-        startHold();
-      }}
-      onTouchEnd={cancelHold}
-      onTouchCancel={cancelHold}
+      onPointerDown={handlePointerDown}
+      onPointerUp={cancelHold}
+      onPointerLeave={cancelHold}
+      onPointerCancel={cancelHold}
+      onContextMenu={(e) => e.preventDefault()}
       title="3 Sekunden gedrückt halten, um zu beenden (oder Escape halten)"
     >
       {/* Hintergrund-Ring */}

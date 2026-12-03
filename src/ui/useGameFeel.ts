@@ -8,7 +8,7 @@ import { soundManager } from './sound/soundManager';
  * beobachtet nur `level` und `flash`.
  */
 
-const LEVEL_UP_MS = 1500;
+const LEVEL_UP_MS = 1100;
 
 export type TrialFlash = 'success' | 'error' | null;
 
