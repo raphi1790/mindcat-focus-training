@@ -16,12 +16,18 @@ const CAT_SPEED = 45;
 
 export default function SideExercise({ onComplete, onCancel, initialState, onLevelUp }: ExerciseProps) {
   const { state, recordTrial } = useExerciseEngine('side', CONFIG, onComplete, { initialState, onLevelUp });
-  const [catPos, setCatPos] = useState<Vec2>(() => getStartPosition(initialState?.level ?? 1));
+  const initialLevel = initialState?.level ?? 1;
+  const [displayLevel, setDisplayLevel] = useState(initialLevel);
+  const [catPos, setCatPos] = useState<Vec2>(() => getStartPosition(initialLevel));
   const [flash, setFlash] = useState<TrialFlash>(null);
   const catPosRef = useRef(catPos);
   const gateRef = useRef(createTrialGate());
 
-  const layout = getSideLayout(state.level);
+  // Während des 500ms-Flashs bleibt das Layout des gerade gespielten Levels sichtbar,
+  // damit Gras/Schlamm bei einem Level-Aufstieg nicht während der Jubelanimation
+  // umspringen (vgl. MazeExercise.tsx).
+  const activeLevel = flash !== null ? displayLevel : state.level;
+  const layout = getSideLayout(activeLevel);
   const inputEnabled = flash === null && !state.done;
   const dirRef = useContinuousDirection({ enabled: inputEnabled });
 
@@ -61,6 +67,7 @@ export default function SideExercise({ onComplete, onCancel, initialState, onLev
       const start = getStartPosition(state.level);
       catPosRef.current = start;
       setCatPos(start);
+      setDisplayLevel(state.level);
       setFlash(null);
       gateRef.current.reset();
     }, FLASH_MS);
