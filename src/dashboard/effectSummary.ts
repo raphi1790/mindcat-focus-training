@@ -73,16 +73,19 @@ export function computeEffectSummary(assessments: readonly Assessment[]): Effect
 
 /**
  * Bestimmt, ob die Veränderung einer Metrik (delta = post − baseline)
- * eine Verbesserung darstellt.
+ * eine eindeutige Verbesserung darstellt (`true`/`false`), oder `null` für
+ * ungerichtete Netzwerk-Referenzwerte.
  *
- * Für overallRT, conflictRT und overallErrorRate ist eine Reduktion (delta < 0) besser
- * (schnellere Verarbeitung, geringere Interferenzkosten, weniger Fehler).
- * Für alertingRT und orientingRT (Nutzen von Hinweisreizen / Cue-Benefit)
- * spiegelt ein Anstieg (delta > 0) eine Vergrößerung des Aufmerksamkeitsnutzens wider.
+ * - `overallRT`, `conflictRT`, `overallErrorRate`: Reduktion (`delta < 0`) ist besser
+ *   (schnellere Verarbeitung, geringere Interferenzkosten, weniger Fehler).
+ * - `alertingRT`, `orientingRT`: neutrale Netzwerk-Kennwerte (`null`). Laut Rueda et al.
+ *   (2004, Tab. 3) zeigen jüngere Kinder höhere Alerting-Werte durch tonische Verlangsamung
+ *   ohne Warnreiz; ein Absinken im Post-Test spiegelt häufig Reifung/Training wider und
+ *   keine Verschlechterung.
  */
-export function isMetricImproved(metric: Pick<EffectMetric, 'key' | 'delta'>): boolean {
+export function isMetricImproved(metric: Pick<EffectMetric, 'key' | 'delta'>): boolean | null {
   if (metric.key === 'alertingRT' || metric.key === 'orientingRT') {
-    return metric.delta > 0;
+    return null;
   }
   return metric.delta < 0;
 }

@@ -15,7 +15,9 @@ export type {
 } from './exerciseLevelStatus';
 export { default as ExerciseLevelGrid } from './charts/ExerciseLevelGrid';
 export {
+  buildExportFilePrefix,
   buildFullExportJson,
+  csvEscape,
   downloadTextFile,
   scoresToCsv,
   sessionsToCsv,

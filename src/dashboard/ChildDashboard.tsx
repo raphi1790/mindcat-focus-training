@@ -8,11 +8,11 @@ import RtHistogramChart from './charts/RtHistogramChart';
 import TrainingProgressChart from './charts/TrainingProgressChart';
 import { computeExerciseLevelOverview } from './exerciseLevelStatus';
 import {
+  buildExportFilePrefix,
   buildFullExportJson,
   downloadTextFile,
   scoresToCsv,
   sessionsToCsv,
-  slugifyFilename,
   trialsToCsv,
 } from './exportData';
 import { useChildDashboardData } from './useChildDashboardData';
@@ -69,21 +69,21 @@ export default function ChildDashboard({ uid, child, onReset }: ChildDashboardPr
   }
 
   const dateStamp = new Date().toISOString().slice(0, 10);
-  const slug = slugifyFilename(child.displayName);
+  const prefix = buildExportFilePrefix(child.id);
 
   const exportTrialsCsv = () =>
-    downloadTextFile(`${slug}-trials-${dateStamp}.csv`, trialsToCsv(assessments), 'text/csv;charset=utf-8');
+    downloadTextFile(`${prefix}-trials-${dateStamp}.csv`, trialsToCsv(assessments), 'text/csv;charset=utf-8');
   const exportScoresCsv = () =>
-    downloadTextFile(`${slug}-scores-${dateStamp}.csv`, scoresToCsv(assessments), 'text/csv;charset=utf-8');
+    downloadTextFile(`${prefix}-scores-${dateStamp}.csv`, scoresToCsv(assessments), 'text/csv;charset=utf-8');
   const exportSessionsCsv = () =>
     downloadTextFile(
-      `${slug}-trainingssitzungen-${dateStamp}.csv`,
+      `${prefix}-trainingssitzungen-${dateStamp}.csv`,
       sessionsToCsv(sessions),
       'text/csv;charset=utf-8',
     );
   const exportFullJson = () => {
     const json = buildFullExportJson(child, assessments, sessions);
-    downloadTextFile(`${slug}-rohdaten-${dateStamp}.json`, JSON.stringify(json, null, 2), 'application/json');
+    downloadTextFile(`${prefix}-rohdaten-${dateStamp}.json`, JSON.stringify(json, null, 2), 'application/json');
   };
 
   const excludedAssessments = assessments.filter((a) => a.quality.excluded);
@@ -102,7 +102,9 @@ export default function ChildDashboard({ uid, child, onReset }: ChildDashboardPr
               {a.timestamp instanceof Date
                 ? a.timestamp.toLocaleDateString()
                 : new Date((a.timestamp as { seconds?: number }).seconds ? (a.timestamp as { seconds: number }).seconds * 1000 : String(a.timestamp)).toLocaleDateString()}
-              ) wurde aufgrund hoher Fehlerrate (<strong>{a.scores.overallErrorRate.toFixed(1)} %</strong>, Schwelle: &gt; 40 %) von der statistischen Prä/Post-Auswertung ausgeschlossen.
+              ) wurde von der statistischen Prä/Post-Auswertung ausgeschlossen — Grund:{' '}
+              <strong>{a.quality.reason ?? 'Fehlerrate > 40 %'}</strong> (Fehlerrate:{' '}
+              <strong>{a.scores.overallErrorRate.toFixed(1)} %</strong>).
             </p>
           ))}
         </div>

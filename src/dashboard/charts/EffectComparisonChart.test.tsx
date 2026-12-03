@@ -67,7 +67,7 @@ describe('EffectComparisonChart', () => {
         unit: 'ms',
         baseline: 50,
         post: 80,
-        delta: 30, // Positives Delta = Verbesserung beim Alerting-Nutzen
+        delta: 30, // Neutraler Netzwerk-Kennwert
         percentChange: 60,
       },
       {
@@ -76,7 +76,7 @@ describe('EffectComparisonChart', () => {
         unit: 'ms',
         baseline: 60,
         post: 40,
-        delta: -20, // Negatives Delta = Verschlechterung beim Orienting-Nutzen
+        delta: -20, // Neutraler Netzwerk-Kennwert
         percentChange: -33.3,
       },
       {
@@ -91,23 +91,29 @@ describe('EffectComparisonChart', () => {
     ],
   };
 
-  it('rendert Metrikkarten mit richtiger Trend-Richtung und korrekten Pfeilen', () => {
+  it('rendert Metrikkarten mit richtiger Trend-Richtung, Pfeilen und neutraler Färbung für Alerting/Orienting', () => {
     render(<EffectComparisonChart summary={mockSummary} />);
 
-    // Alerting-Benefit gestiegen (delta > 0): Pfeil nach oben ▲
-    const alertingCard = screen.getByRole('heading', { name: 'Alerting-Score' }).closest('div')!;
-    expect(alertingCard.textContent).toContain('▲');
-    expect(alertingCard.textContent).toContain('+30 ms');
+    // Alerting-Score gestiegen (delta > 0): Pfeil ▲, aber neutral eingefärbt (nicht grün)
+    const alertingHeader = screen.getByRole('heading', { name: 'Alerting-Score' }).closest('div')!;
+    const alertingBadge = alertingHeader.querySelector('span')!;
+    expect(alertingHeader.textContent).toContain('▲');
+    expect(alertingHeader.textContent).toContain('+30 ms');
+    expect(alertingBadge.style.color).toBe('rgb(137, 135, 129)');
 
-    // Orienting-Benefit gesunken (delta < 0): Pfeil nach unten ▼
-    const orientingCard = screen.getByRole('heading', { name: 'Orienting-Score' }).closest('div')!;
-    expect(orientingCard.textContent).toContain('▼');
-    expect(orientingCard.textContent).toContain('−20 ms');
+    // Orienting-Score gesunken (delta < 0): Pfeil ▼, neutral eingefärbt (keine Verschlechterungsfarbe)
+    const orientingHeader = screen.getByRole('heading', { name: 'Orienting-Score' }).closest('div')!;
+    const orientingBadge = orientingHeader.querySelector('span')!;
+    expect(orientingHeader.textContent).toContain('▼');
+    expect(orientingHeader.textContent).toContain('−20 ms');
+    expect(orientingBadge.style.color).toBe('rgb(137, 135, 129)');
 
-    // Conflict-Score gesunken (delta < 0): Pfeil nach unten ▼
-    const conflictCard = screen.getByRole('heading', { name: 'Conflict-Score' }).closest('div')!;
-    expect(conflictCard.textContent).toContain('▼');
-    expect(conflictCard.textContent).toContain('−50 ms');
+    // Conflict-Score gesunken (delta < 0): Pfeil ▼ und grün (successText #006300)
+    const conflictHeader = screen.getByRole('heading', { name: 'Conflict-Score' }).closest('div')!;
+    const conflictBadge = conflictHeader.querySelector('span')!;
+    expect(conflictHeader.textContent).toContain('▼');
+    expect(conflictHeader.textContent).toContain('−50 ms');
+    expect(conflictBadge.style.color).toBe('rgb(0, 99, 0)');
   });
 
   it('formatiert Fehlerrate in der DataTable mit Dezimalstellen', () => {

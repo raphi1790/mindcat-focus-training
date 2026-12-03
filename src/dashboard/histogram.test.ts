@@ -54,6 +54,30 @@ describe('buildRtHistogram', () => {
     expect(histogram!.congruentN).toBe(1);
   });
 
+  it('schließt antizipatorische Antworten (< 200 ms) analog zum Scoring aus und verzerrt keine Bins', () => {
+    const trials = [
+      makeTrial({ flanker: 'congruent', rt: 30, correct: true }), // antizipatorischer Ausreißer
+      makeTrial({ flanker: 'incongruent', rt: 199, correct: true }), // knapp unter 200 ms
+      makeTrial({ flanker: 'congruent', rt: 200, correct: true }), // exakt Grenze: gültig
+      makeTrial({ flanker: 'congruent', rt: 800, correct: true }),
+      makeTrial({ flanker: 'incongruent', rt: 1000, correct: true }),
+    ];
+    const histogram = buildRtHistogram(trials, 4);
+    expect(histogram).not.toBeNull();
+    expect(histogram!.congruentN).toBe(2);
+    expect(histogram!.incongruentN).toBe(1);
+    expect(histogram!.bins[0]!.binStart).toBe(200);
+    expect(histogram!.bins[3]!.binEnd).toBe(1000);
+  });
+
+  it('liefert null, wenn alle korrekten Trials antizipatorisch (< 200 ms) sind', () => {
+    const trials = [
+      makeTrial({ flanker: 'congruent', rt: 50, correct: true }),
+      makeTrial({ flanker: 'incongruent', rt: 150, correct: true }),
+    ];
+    expect(buildRtHistogram(trials)).toBeNull();
+  });
+
   it('behandelt identische RTs ohne Division durch 0', () => {
     const trials = [
       makeTrial({ flanker: 'congruent', rt: 1000 }),

@@ -16,6 +16,7 @@ import * as firestoreModule from '../data/firestore';
 import type { Child, TrainingSession } from '../data/schema';
 import { createExerciseProgress } from '../training/engine';
 import ChildDashboard from './ChildDashboard';
+import * as exportDataModule from './exportData';
 import * as useChildDashboardDataModule from './useChildDashboardData';
 import * as useGroupComparisonDataModule from './useGroupComparisonData';
 
@@ -354,5 +355,114 @@ describe('ChildDashboard', () => {
     // Prüfen, dass 45.0 % angezeigt wird und NICHT 4500.0 %
     expect(screen.getByText('45.0 %')).toBeDefined();
     expect(screen.queryByText(/4500/)).toBeNull();
+  });
+
+  it('zeigt im Ausschlusshinweis den exakten quality.reason (z. B. fehlende Bedingung statt falscher Fehlerrate-Behauptung)', () => {
+    vi.spyOn(useChildDashboardDataModule, 'useChildDashboardData').mockReturnValue({
+      loading: false,
+      error: null,
+      assessments: [
+        {
+          id: 'a-missing',
+          phase: 'baseline',
+          ageGroupAtTest: 6,
+          rngSeed: 'seed-missing',
+          timestamp: new Date('2026-01-01'),
+          config: {
+            practiceTrials: 24,
+            testBlocks: 3,
+            trialsPerBlock: 48,
+            timings: {
+              fixationMinMs: 400,
+              fixationMaxMs: 1600,
+              cueMs: 150,
+              postCueFixationMs: 450,
+              targetMaxMs: 1700,
+            },
+          },
+          scores: {
+            overallRT: 1050,
+            conflictRT: 80,
+            alertingRT: 40,
+            orientingRT: 0,
+            overallErrorRate: 12.5,
+            accuracyByCondition: {},
+          },
+          quality: {
+            excluded: true,
+            reason: 'Keine korrekten Trials in Bedingung(en): cue:spatial',
+            validTrialCount: 126,
+          },
+          rawTrials: [],
+        },
+      ],
+      sessions: [sampleSession],
+      effectSummary: null,
+      trainingSummary: {
+        days: [],
+        totalExercisesCompleted: 0,
+        totalDaysCompleted: 0,
+        avgTrialToAdvanceRate: null,
+        overallErrorRate: 0,
+        byExercise: [],
+      },
+      histogram: null,
+      histogramSource: null,
+      reload: vi.fn(),
+    });
+
+    render(<ChildDashboard uid="u1" child={mockChild} />);
+
+    expect(
+      screen.getByText('Keine korrekten Trials in Bedingung(en): cue:spatial'),
+    ).toBeDefined();
+    expect(screen.queryByText(/aufgrund hoher Fehlerrate/i)).toBeNull();
+  });
+
+  it('verwendet für alle Export-Dateinamen die pseudonymisierte child.id statt displayName (PII-Schutz)', () => {
+    const downloadSpy = vi
+      .spyOn(exportDataModule, 'downloadTextFile')
+      .mockImplementation(() => {});
+
+    vi.spyOn(useChildDashboardDataModule, 'useChildDashboardData').mockReturnValue({
+      loading: false,
+      error: null,
+      assessments: [],
+      sessions: [sampleSession],
+      effectSummary: null,
+      trainingSummary: {
+        days: [],
+        totalExercisesCompleted: 0,
+        totalDaysCompleted: 0,
+        avgTrialToAdvanceRate: null,
+        overallErrorRate: 0,
+        byExercise: [],
+      },
+      histogram: null,
+      histogramSource: null,
+      reload: vi.fn(),
+    });
+
+    const piiChild: Child = {
+      ...mockChild,
+      id: 'child987654321',
+      displayName: 'Max Mustermann',
+    };
+
+    render(<ChildDashboard uid="u1" child={piiChild} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Trials \(CSV\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Scores \(CSV\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Trainingssitzungen \(CSV\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Alles \(JSON\)/i }));
+
+    expect(downloadSpy).toHaveBeenCalledTimes(4);
+    const filenames = downloadSpy.mock.calls.map((c) => c[0]);
+    for (const filename of filenames) {
+      expect(filename).toMatch(/^mindcat-child987-/);
+      expect(filename.toLowerCase()).not.toContain('max');
+      expect(filename.toLowerCase()).not.toContain('mustermann');
+    }
+    downloadSpy.mockRestore();
   });
 });

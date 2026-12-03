@@ -1,9 +1,10 @@
+import { MIN_VALID_RT_MS } from '../assessment/ant/scoring';
 import type { Trial } from '../data/schema';
 
 /**
  * RT-Verteilung congruent vs. incongruent (Plan §5.3 Punkt 3) — Transparenz
- * über die Datenqualität hinter dem Conflict-Score. Nur korrekte Trials mit
- * Antwort gehen ein (analog zum Scoring, s. `assessment/ant/scoring.ts`).
+ * über die Datenqualität hinter dem Conflict-Score. Nur valide korrekte Trials
+ * (`rt >= MIN_VALID_RT_MS`, 200 ms) gehen ein (analog zum Scoring, s. `assessment/ant/scoring.ts`).
  */
 
 export interface HistogramBin {
@@ -24,7 +25,10 @@ const DEFAULT_BIN_COUNT = 8;
 
 function correctRts(trials: readonly Trial[], flanker: 'congruent' | 'incongruent'): number[] {
   return trials
-    .filter((t): t is Trial & { rt: number } => t.correct === true && t.flanker === flanker && t.rt !== null)
+    .filter(
+      (t): t is Trial & { rt: number } =>
+        t.correct === true && t.flanker === flanker && t.rt !== null && t.rt >= MIN_VALID_RT_MS,
+    )
     .map((t) => t.rt);
 }
 

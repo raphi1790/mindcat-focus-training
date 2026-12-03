@@ -194,4 +194,89 @@ describe('computeExerciseLevelOverview', () => {
     expect(stroop?.maxLevel).toBe(6);
     expect(stroop?.isCompletedMax).toBe(false);
   });
+
+  it('isoliert den 5-Tage-Studienverlauf gegen freie Standalone-Sitzungen und deren Checkpoints', () => {
+    const protocolCompleted = makeSession({
+      id: 'p1',
+      mode: 'training',
+      sessionDay: 1,
+      exercises: [makeExercise({ exerciseId: 'side', highestLevel: 3, trials: 21, errors: 1, missed: 0 })],
+    });
+    const protocolInProgress: TrainingSession = {
+      id: 'p2',
+      mode: 'training',
+      sessionDay: 2,
+      ageGroupAtTest: 6,
+      rngSeed: 'seed-p2',
+      exercises: [],
+      timestamp: new Date(2026, 0, 2),
+      status: 'in-progress',
+      checkpoint: {
+        exerciseIndex: 0,
+        exerciseId: 'chase',
+        engineState: {
+          ...createExerciseProgress(),
+          level: 2,
+          totalTrials: 5,
+          errors: 1,
+          missed: 0,
+        },
+      },
+    };
+    const standaloneCompleted = makeSession({
+      id: 'free-1',
+      mode: 'standalone',
+      sessionDay: 0,
+      exercises: [makeExercise({ exerciseId: 'side', highestLevel: 7, trials: 50, errors: 9, missed: 2 })],
+    });
+    const standaloneInProgress: TrainingSession = {
+      id: 'free-2',
+      mode: 'standalone',
+      sessionDay: 0,
+      ageGroupAtTest: 6,
+      rngSeed: 'seed-free-2',
+      exercises: [],
+      timestamp: new Date(2026, 0, 3),
+      status: 'in-progress',
+      checkpoint: {
+        exerciseIndex: 0,
+        exerciseId: 'maze',
+        engineState: {
+          ...createExerciseProgress(),
+          level: 5,
+          totalTrials: 10,
+          errors: 0,
+          missed: 0,
+        },
+      },
+    };
+
+    const overview = computeExerciseLevelOverview(
+      [protocolCompleted, protocolInProgress, standaloneCompleted, standaloneInProgress],
+      6,
+    );
+
+    // Protokoll-Checkpoint (Tag 2, Chase Level 2) darf nicht von Standalone überschrieben werden:
+    expect(overview.activeCheckpoint).toMatchObject({
+      sessionDay: 2,
+      exerciseId: 'chase',
+      level: 2,
+    });
+    expect(overview.totalCompletedExercises).toBe(1);
+
+    // Side enthält ausschließlich Protokoll-Daten (Level 3, 21 Trials, 1 Fehler):
+    const side = overview.exercises.find((e) => e.exerciseId === 'side');
+    expect(side).toMatchObject({
+      highestLevel: 3,
+      totalTrials: 21,
+      totalErrors: 1,
+      totalMissed: 0,
+      sessionsCount: 1,
+    });
+
+    // Maze aus Standalone-Checkpoint zählt nicht als gespielt:
+    const maze = overview.exercises.find((e) => e.exerciseId === 'maze');
+    expect(maze?.hasPlayed).toBe(false);
+    expect(maze?.highestLevel).toBe(0);
+  });
 });

@@ -113,13 +113,13 @@ describe('isMetricImproved', () => {
     expect(isMetricImproved({ key: 'overallErrorRate', delta: 5 })).toBe(false);
   });
 
-  it('wertet positive Deltas bei alertingRT und orientingRT (Benefit) als Verbesserung', () => {
-    expect(isMetricImproved({ key: 'alertingRT', delta: 40 })).toBe(true);
-    expect(isMetricImproved({ key: 'alertingRT', delta: -40 })).toBe(false);
-    expect(isMetricImproved({ key: 'alertingRT', delta: 0 })).toBe(false);
+  it('behandelt alertingRT und orientingRT als neutrale Netzwerk-Kennwerte (null)', () => {
+    expect(isMetricImproved({ key: 'alertingRT', delta: 40 })).toBeNull();
+    expect(isMetricImproved({ key: 'alertingRT', delta: -40 })).toBeNull();
+    expect(isMetricImproved({ key: 'alertingRT', delta: 0 })).toBeNull();
 
-    expect(isMetricImproved({ key: 'orientingRT', delta: 25 })).toBe(true);
-    expect(isMetricImproved({ key: 'orientingRT', delta: -25 })).toBe(false);
-    expect(isMetricImproved({ key: 'orientingRT', delta: 0 })).toBe(false);
+    expect(isMetricImproved({ key: 'orientingRT', delta: 25 })).toBeNull();
+    expect(isMetricImproved({ key: 'orientingRT', delta: -25 })).toBeNull();
+    expect(isMetricImproved({ key: 'orientingRT', delta: 0 })).toBeNull();
   });
 });
