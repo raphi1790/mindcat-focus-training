@@ -102,10 +102,38 @@ jobs:
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
         run: npm run build:qual
 
+      - name: Detect Auth Method
+        id: auth-check
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "use_service_account=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$FIREBASE_TOKEN" ]; then
+            echo "use_service_account=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Neither FIREBASE_SERVICE_ACCOUNT nor FIREBASE_TOKEN is configured for environment 'qual'."
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud (Service Account)
+        if: steps.auth-check.outputs.use_service_account == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+
       - name: Deploy to Firebase (Qual)
         env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
-        run: npx firebase-tools deploy --only hosting,firestore:rules --project "${{ vars.VITE_FIREBASE_PROJECT_ID }}" --token "$FIREBASE_TOKEN"
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || vars.VITE_FIREBASE_PROJECT_ID }}
+          FIREBASE_CLI_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          USE_SERVICE_ACCOUNT: ${{ steps.auth-check.outputs.use_service_account }}
+        run: |
+          if [ "$USE_SERVICE_ACCOUNT" = "true" ]; then
+            npx firebase-tools deploy --only hosting,firestore:rules --project "$FIREBASE_PROJECT_ID"
+          else
+            npx firebase-tools deploy --only hosting,firestore:rules --project "$FIREBASE_PROJECT_ID" --token "$FIREBASE_CLI_TOKEN"
+          fi
 
   deploy-prod:
     name: Deploy to Production (mindcat-focus-training)
@@ -138,7 +166,35 @@ jobs:
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
         run: npm run build:prod
 
+      - name: Detect Auth Method
+        id: auth-check
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "use_service_account=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$FIREBASE_TOKEN" ]; then
+            echo "use_service_account=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Neither FIREBASE_SERVICE_ACCOUNT nor FIREBASE_TOKEN is configured for environment 'production'."
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud (Service Account)
+        if: steps.auth-check.outputs.use_service_account == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+
       - name: Deploy to Firebase (Production)
         env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
-        run: npx firebase-tools deploy --only hosting,firestore:rules --project "${{ vars.VITE_FIREBASE_PROJECT_ID }}" --token "$FIREBASE_TOKEN"
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || vars.VITE_FIREBASE_PROJECT_ID }}
+          FIREBASE_CLI_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          USE_SERVICE_ACCOUNT: ${{ steps.auth-check.outputs.use_service_account }}
+        run: |
+          if [ "$USE_SERVICE_ACCOUNT" = "true" ]; then
+            npx firebase-tools deploy --only hosting,firestore:rules --project "$FIREBASE_PROJECT_ID"
+          else
+            npx firebase-tools deploy --only hosting,firestore:rules --project "$FIREBASE_PROJECT_ID" --token "$FIREBASE_CLI_TOKEN"
+          fi
