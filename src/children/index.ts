@@ -6,7 +6,7 @@ export { default as ChildAvatarCard } from './ChildAvatarCard';
 export { deriveAvatar } from './avatar';
 export type { ChildAvatar } from './avatar';
 export { moveGridFocus } from './gridNav';
-export { progressLabel } from './progressLabel';
+export { progressLabel, nextStepLabel } from './progressLabel';
 export { useChildren } from './useChildren';
 export type { UseChildrenResult } from './useChildren';
 export { useChildrenProgress } from './useChildrenProgress';

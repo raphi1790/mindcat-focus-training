@@ -32,7 +32,11 @@ export default function ChildSelectionScreen({
   const { children, loading, error, activeChildId } = useChildContext();
   const visibleChildren = useMemo(() => children.filter((c) => !c.archived), [children]);
   const childIds = useMemo(() => visibleChildren.map((c) => c.id), [visibleChildren]);
-  const { progress } = useChildrenProgress(uid, childIds);
+  const studyGroups = useMemo(
+    () => Object.fromEntries(visibleChildren.map((c) => [c.id, c.studyGroup])),
+    [visibleChildren],
+  );
+  const { progress } = useChildrenProgress(uid, childIds, studyGroups);
 
   const [focusedIndex, setFocusedIndex] = useState(() => {
     const preselected = visibleChildren.findIndex((c) => c.id === activeChildId);
