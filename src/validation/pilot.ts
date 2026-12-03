@@ -178,8 +178,11 @@ export function formatPilotReport(report: PilotReport): string {
         `Fehlerrate ${pct(training.summary.overallErrorRate)}`,
     );
     for (const day of training.summary.days) {
+      const session = training.sessions.find((s) => s.sessionDay === day.sessionDay);
+      const durationMs = session?.exercises.reduce((sum, e) => sum + e.durationMs, 0) ?? 0;
+      const minutes = Math.round(durationMs / 60_000);
       lines.push(
-        `    Tag ${day.sessionDay}: ${day.exercisesCompleted} Übungen, ${day.totalTrials} Trials, ` +
+        `    Tag ${day.sessionDay}: ${day.exercisesCompleted} Übungen (~${minutes} Min.), ${day.totalTrials} Trials, ` +
           `Fehler ${pct(day.errorRate)}, Ø Advance ${day.avgTrialToAdvanceRate?.toFixed(2) ?? '—'}`,
       );
     }

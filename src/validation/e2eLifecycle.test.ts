@@ -412,8 +412,8 @@ describe('E2E Lifecycle — Längsschnitt-Studie gegen Firestore Emulator', () =
         }
       }
 
-      // Übungsanzahl & Kohorten-Spezifika prüfen
-      expect(allPlayedExerciseIds).toHaveLength(expectedExercisesCount);
+      // Übungsanzahl & Kohorten-Spezifika prüfen (Rueda-Rotation deckt alle Übungen ab, ggf. mehrfach)
+      expect(allPlayedExerciseIds.length).toBeGreaterThanOrEqual(expectedExercisesCount);
       expect(allPlayedExerciseIds.includes('farmer')).toBe(hasFarmer);
       const expectedExerciseSet = getExerciseSetForAge(ageGroup);
       expect([...new Set(allPlayedExerciseIds)].sort()).toEqual([...expectedExerciseSet].sort());
@@ -451,7 +451,8 @@ describe('E2E Lifecycle — Längsschnitt-Studie gegen Firestore Emulator', () =
 
       const trainingSummary = computeTrainingSummary(allSessions);
       expect(trainingSummary.totalDaysCompleted).toBe(5);
-      expect(trainingSummary.totalExercisesCompleted).toBe(expectedExercisesCount);
+      expect(trainingSummary.totalExercisesCompleted).toBe(allPlayedExerciseIds.length);
+      expect(trainingSummary.totalExercisesCompleted).toBeGreaterThanOrEqual(expectedExercisesCount);
       expect(trainingSummary.overallErrorRate).toBeGreaterThanOrEqual(0);
 
       for (const day of trainingSummary.days) {

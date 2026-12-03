@@ -7,10 +7,10 @@ import type { StarCount } from './rewards';
 
 /**
  * Belohnungsschirm zwischen zwei Übungen eines Trainingstags (Plan §6.3
- * „Belohnungsschleifen"): gestaffelt einfliegende Sterne mit Sound,
- * Tagesfortschritt als Sammel-Leiste. Weiter per Arcade-Button/Enter/Klick
- * oder automatisch — rein kosmetische Meta-Ebene, die Trial-Struktur der
- * Übungen bleibt unberührt.
+ * „Belohnungsschleifen", Issue #70): gestaffelt einfliegende Sterne mit Sound,
+ * Tagesfortschritt als Sammel-Leiste und dezente Pausen-/Zeitbudget-Anzeige.
+ * Weiter per Arcade-Button/Enter/Klick oder automatisch — rein kosmetische
+ * Meta-Ebene, die Trial-Struktur der Übungen bleibt unberührt.
  */
 
 const STAR_STAGGER_MS = 400;
@@ -23,6 +23,10 @@ export interface RewardScreenProps {
   dayExerciseIds: ExerciseId[];
   /** Anzahl bereits abgeschlossener Übungen (inkl. der gerade beendeten). */
   completedCount: number;
+  /** Ist dies die letzte Übung der Sitzung (steuert Button-Text)? */
+  isLastExercise?: boolean;
+  /** Optionale Zeitbudget-Anzeige für kindgerechte Verschnaufpausen. */
+  sessionProgress?: { elapsedMs: number; targetDurationMs: number };
   onContinue: () => void;
 }
 
@@ -31,6 +35,8 @@ export default function RewardScreen({
   stars,
   dayExerciseIds,
   completedCount,
+  isLastExercise,
+  sessionProgress,
   onContinue,
 }: RewardScreenProps) {
   const [shownStars, setShownStars] = useState(0);
@@ -53,7 +59,10 @@ export default function RewardScreen({
 
   useConfirmInput(onContinue);
 
-  const allDone = completedCount >= dayExerciseIds.length;
+  const allDone = isLastExercise ?? completedCount >= dayExerciseIds.length;
+  const showTimeProgress = sessionProgress !== undefined && sessionProgress.targetDurationMs > 0;
+  const elapsedMinutes = showTimeProgress ? Math.max(1, Math.round(sessionProgress.elapsedMs / 60_000)) : 0;
+  const targetMinutes = showTimeProgress ? Math.max(1, Math.round(sessionProgress.targetDurationMs / 60_000)) : 0;
 
   return (
     <TrainingBackdrop>
@@ -76,7 +85,7 @@ export default function RewardScreen({
         </div>
 
         {/* Sammel-Leiste: die Übungen des Tages */}
-        <div className="flex justify-center gap-2 mb-8 flex-wrap">
+        <div className="flex justify-center gap-2 mb-6 flex-wrap">
           {dayExerciseIds.map((id, i) => {
             const done = i < completedCount;
             const isNext = i === completedCount;
@@ -97,6 +106,12 @@ export default function RewardScreen({
             );
           })}
         </div>
+
+        {showTimeProgress && !allDone && (
+          <p className="text-sm text-slate-500 mb-6">
+            Kurze Verschnaufpause · {Math.min(elapsedMinutes, targetMinutes)} / {targetMinutes} Min.
+          </p>
+        )}
 
         <button
           onClick={onContinue}

@@ -244,6 +244,13 @@ describe('exerciseProgressStateSchema (AP6)', () => {
     expect(parsed.rawEvents).toHaveLength(1);
     expect(parsed.perLevel[0]?.missed).toBe(0);
   });
+
+  it('ergänzt masteredMaxLevel=false für Alt-Checkpoints ohne dieses Feld (Rückwärtskompatibilität)', () => {
+    const legacy = { ...createExerciseProgress() } as Record<string, unknown>;
+    delete legacy.masteredMaxLevel;
+    const parsed = exerciseProgressStateSchema.parse(legacy);
+    expect(parsed.masteredMaxLevel).toBe(false);
+  });
 });
 
 describe('trainingSessionDocSchema (AP6)', () => {

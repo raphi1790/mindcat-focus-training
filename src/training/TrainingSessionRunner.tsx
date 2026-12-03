@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   completeTrainingSession,
   findInProgressSession,
+  listTrainingSessions,
   startTrainingSession,
   updateTrainingSessionProgress,
 } from '../data/firestore';
@@ -14,31 +15,30 @@ import {
 } from '../data/localBackup';
 import type { AgeGroup, ExerciseId, ExerciseResult, TrainingSessionInput } from '../data/schema';
 import { useConfirmInput } from '../platform/input';
+import { now } from '../platform/timing';
 import { Confetti, soundManager } from '../ui';
 import { createExerciseProgress, type ExerciseProgressState } from './engine';
 import { EXERCISE_COMPONENTS } from './exercises';
 import { EXERCISE_ICONS, EXERCISE_LABELS } from './labels';
 import RewardScreen from './RewardScreen';
 import { starsForResult } from './rewards';
+import {
+  MAX_EXERCISES_PER_SESSION,
+  SESSION_TARGET_DURATION_MS,
+  buildSessionRotation,
+  computeCarryOverLevels,
+  shouldContinueSession,
+  updateCarryOverLevel,
+  type CarryOverMap,
+} from './scheduler';
 
 /**
- * Orchestriert einen Trainingstag (Vorbild: `AssessmentRunner`): führt die
- * Übungen des Tages sequenziell aus, sammelt die `ExerciseResult`e und
- * persistiert sie inkrementell in genau einem `trainingSessions`-Dokument.
- *
- * Absturz-Resilienz (AP6, Fix-Plan Testrunde 1): Beim Mount wird eine laufende
- * Sitzung desselben Tages gesucht und fortgesetzt (`findInProgressSession`);
- * sonst wird eine neue `in-progress`-Sitzung angelegt. Nach jeder Übung wird
- * die Ergebnisliste geschrieben, nach jedem Level-Aufstieg ein Checkpoint —
- * ein Crash/Reload überlebt damit jeden abgeschlossenen Level-Aufstieg. Am
- * Tagesende setzt `completeTrainingSession` die Sitzung auf `completed`
- * (danach unveränderlich). Abbruch via `HoldToExit` lässt das In-Progress-
- * Dokument stehen → der nächste Start desselben Tages setzt fort.
- *
- * Phase 5 (Plan §6.3): Zwischen den Übungen liegt eine Belohnungsschleife
- * (`RewardScreen` mit Sternen), der Tagesabschluss feiert mit Konfetti und
- * Fanfare. Beides ist rein kosmetische Meta-Ebene — die gespeicherten Daten
- * bleiben unverändert schema-konform.
+ * Orchestriert einen Trainingstag (Vorbild: `AssessmentRunner`, erweitert in
+ * Issue #70 um tagübergreifendes Level-Carry-Over und Rueda-Zeitbudget):
+ * führt zuerst die Kernübungen des Tages aus und rotiert danach geordnet durch
+ * das altersgerechte Curriculum, bis das Sitzungs-Zeitbudget (~35 Min.)
+ * erreicht ist (sauberer Abschluss nach Übungsende, Cap `<= 25` Übungen).
+ * Persistiert inkrementell mit Checkpointing nach jedem Level-Aufstieg.
  */
 
 interface TrainingSessionRunnerProps {
@@ -47,6 +47,8 @@ interface TrainingSessionRunnerProps {
   ageGroup: AgeGroup;
   sessionDay: number;
   exerciseIds: ExerciseId[];
+  /** Ziel-Zeitbudget der Sitzung in ms (Default: 35 Min. nach Rueda 2005). */
+  targetDurationMs?: number;
   onFinished: () => void;
   onCancel: () => void;
 }
@@ -54,27 +56,165 @@ interface TrainingSessionRunnerProps {
 type RunnerState =
   | { step: 'init' }
   | { step: 'initError'; message: string }
-  // `initialState` nur gesetzt, wenn an dieser Übung fortgesetzt wird (Resume);
-  // Folgeübungen tragen es nicht und starten damit frisch.
   | { step: 'running'; index: number; results: ExerciseResult[]; initialState?: ExerciseProgressState }
-  | { step: 'reward'; index: number; results: ExerciseResult[] }
+  | { step: 'reward'; index: number; results: ExerciseResult[]; hasNext: boolean; elapsedMs: number }
   | { step: 'saving'; results: ExerciseResult[] }
   | { step: 'saveError'; results: ExerciseResult[]; message: string }
   | { step: 'done'; results: ExerciseResult[] };
 
-/**
- * Sitzungs-Seed ist eine feste Konstante je Trainingstag (AP3, Fix-Plan
- * Testrunde 1): Jedes Kind sieht an Tag n exakt dieselben Sequenzen. Der Seed
- * wird trotzdem unverändert im Session-Dokument persistiert (Reproduzierbarkeit
- * bleibt dokumentiert, auch wenn er nicht mehr zufällig ist).
- */
 function sessionSeedForDay(sessionDay: number): string {
   return `mindcat-v1:day${sessionDay}`;
 }
 
-/** Eigener Seed je Übung, deterministisch aus dem Sitzungs-Seed abgeleitet. */
-function deriveExerciseSeed(sessionSeed: string, exerciseId: ExerciseId): string {
-  return `${sessionSeed}:${exerciseId}`;
+/** Deterministischer Übungs-Seed; Wiederholungen im selben Tag erhalten `:r{k}`. */
+function deriveExerciseSeed(sessionSeed: string, exerciseId: ExerciseId, occurrence: number): string {
+  return occurrence === 0 ? `${sessionSeed}:${exerciseId}` : `${sessionSeed}:${exerciseId}:r${occurrence}`;
+}
+
+function countPriorOccurrences(queue: readonly ExerciseId[], index: number, exerciseId: ExerciseId): number {
+  let count = 0;
+  for (let i = 0; i < index; i++) {
+    if (queue[i] === exerciseId) count += 1;
+  }
+  return count;
+}
+
+function sumExerciseDurations(results: readonly ExerciseResult[]): number {
+  return results.reduce((sum, r) => sum + r.durationMs, 0);
+}
+
+function computeElapsedMs(
+  results: readonly ExerciseResult[],
+  baseElapsedMs: number,
+  mountTs: number | null,
+): number {
+  const fromResults = sumExerciseDurations(results);
+  const fromClock = mountTs === null ? baseElapsedMs : baseElapsedMs + Math.max(0, now() - mountTs);
+  return Math.max(fromResults, fromClock);
+}
+
+function carryOverInitialState(levels: CarryOverMap, exerciseId: ExerciseId): ExerciseProgressState | undefined {
+  const level = levels[exerciseId] ?? 1;
+  return level > 1 ? createExerciseProgress(level) : undefined;
+}
+
+function buildRewardStrip(
+  rotationQueue: readonly ExerciseId[],
+  coreCount: number,
+  completedCount: number,
+  hasNext: boolean,
+): ExerciseId[] {
+  const targetLen = hasNext
+    ? Math.min(rotationQueue.length, Math.max(coreCount, completedCount + 1))
+    : Math.min(rotationQueue.length, completedCount);
+  return rotationQueue.slice(0, targetLen);
+}
+
+interface SessionInitContext {
+  uid: string;
+  childId: string;
+  ageGroup: AgeGroup;
+  sessionDay: number;
+  sessionSeed: string;
+  coreCount: number;
+  rotationQueue: readonly ExerciseId[];
+  targetDurationMs: number;
+}
+
+interface SessionInitOutcome {
+  sessionId: string | null;
+  carryOver: CarryOverMap;
+  baseElapsedMs: number;
+  nextState: RunnerState;
+}
+
+async function finalizeRecoveredSession(
+  ctx: SessionInitContext,
+  sessionId: string,
+  results: ExerciseResult[],
+  carryOver: CarryOverMap,
+  baseElapsedMs: number,
+): Promise<SessionInitOutcome> {
+  savePendingTrainingSession(ctx.uid, ctx.childId, ctx.sessionDay, {
+    ageGroupAtTest: ctx.ageGroup,
+    rngSeed: ctx.sessionSeed,
+    exercises: results,
+  });
+  try {
+    await completeTrainingSession(ctx.uid, ctx.childId, sessionId, results);
+    clearPendingTrainingSession(ctx.uid, ctx.childId, ctx.sessionDay);
+    return { sessionId, carryOver, baseElapsedMs, nextState: { step: 'done', results } };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { sessionId, carryOver, baseElapsedMs, nextState: { step: 'saveError', results, message } };
+  }
+}
+
+async function initializeTrainingSession(ctx: SessionInitContext): Promise<SessionInitOutcome> {
+  const [existing, priorSessions] = await Promise.all([
+    findInProgressSession(ctx.uid, ctx.childId, ctx.sessionDay),
+    listTrainingSessions(ctx.uid, ctx.childId).catch(() => []),
+  ]);
+  let carryOver = computeCarryOverLevels(priorSessions, ctx.ageGroup);
+
+  if (!existing) {
+    const input: TrainingSessionInput = {
+      sessionDay: ctx.sessionDay,
+      ageGroupAtTest: ctx.ageGroup,
+      rngSeed: ctx.sessionSeed,
+      exercises: [],
+    };
+    const sessionId = await startTrainingSession(ctx.uid, ctx.childId, input);
+    return {
+      sessionId,
+      carryOver,
+      baseElapsedMs: 0,
+      nextState: {
+        step: 'running',
+        index: 0,
+        results: [],
+        initialState: carryOverInitialState(carryOver, ctx.rotationQueue[0]!),
+      },
+    };
+  }
+
+  const pendingLocal = loadPendingTrainingSession(ctx.uid, ctx.childId, ctx.sessionDay);
+  const results =
+    pendingLocal && pendingLocal.exercises.length > existing.exercises.length
+      ? pendingLocal.exercises
+      : existing.exercises;
+  for (const doneEx of results) {
+    carryOver = updateCarryOverLevel(carryOver, doneEx);
+  }
+  const baseElapsedMs = sumExerciseDurations(results);
+
+  const canContinue = shouldContinueSession({
+    completedCount: results.length,
+    coreCount: ctx.coreCount,
+    elapsedMs: baseElapsedMs,
+    targetDurationMs: ctx.targetDurationMs,
+  });
+  if (!canContinue) {
+    return finalizeRecoveredSession(ctx, existing.id, results, carryOver, baseElapsedMs);
+  }
+
+  const resumeIndex = results.length;
+  const nextId = ctx.rotationQueue[resumeIndex]!;
+  const cp = existing.checkpoint;
+  const cpState =
+    cp?.engineState ??
+    (cp as unknown as { exerciseState?: ExerciseProgressState } | undefined)?.exerciseState;
+  const initialState =
+    cp && cp.exerciseIndex === resumeIndex && cpState && !cpState.done
+      ? cpState
+      : carryOverInitialState(carryOver, nextId);
+
+  return {
+    sessionId: existing.id,
+    carryOver,
+    baseElapsedMs,
+    nextState: { step: 'running', index: resumeIndex, results, initialState },
+  };
 }
 
 export default function TrainingSessionRunner({
@@ -83,16 +223,23 @@ export default function TrainingSessionRunner({
   ageGroup,
   sessionDay,
   exerciseIds,
+  targetDurationMs = SESSION_TARGET_DURATION_MS,
   onFinished,
   onCancel,
 }: TrainingSessionRunnerProps) {
   const sessionSeed = sessionSeedForDay(sessionDay);
+  const rotationQueue = useMemo(
+    () => buildSessionRotation(ageGroup, exerciseIds, MAX_EXERCISES_PER_SESSION),
+    [ageGroup, exerciseIds],
+  );
   const [state, setState] = useState<RunnerState>({ step: 'init' });
 
-  // Aktive Sitzung (außerhalb des States, da über viele Callbacks hinweg stabil
-  // benötigt; nur in Handlern/Effekten gelesen, nie im Render).
   const sessionIdRef = useRef<string | null>(null);
   const initRef = useRef(false);
+  const pendingUpdateRef = useRef<Promise<void> | null>(null);
+  const carryOverRef = useRef<CarryOverMap>({});
+  const baseElapsedMsRef = useRef(0);
+  const mountTsRef = useRef<number | null>(null);
 
   useBeforeUnloadWarning(
     state.step === 'running' ||
@@ -101,91 +248,43 @@ export default function TrainingSessionRunner({
       state.step === 'saveError',
   );
 
-  // Beim Mount: laufende Sitzung fortsetzen oder neue anlegen. Läuft dank
-  // `initRef` genau einmal (auch unter StrictMode); der einzige Async-Lauf
-  // setzt den State der (persistenten) Instanz.
   useEffect(() => {
-    if (initRef.current || exerciseIds.length === 0) return;
+    if (initRef.current || rotationQueue.length === 0) return;
     initRef.current = true;
+    mountTsRef.current = now();
 
-    void (async () => {
-      try {
-        const existing = await findInProgressSession(uid, childId, sessionDay);
-        const pendingLocal = loadPendingTrainingSession(uid, childId, sessionDay);
-        if (existing) {
-          sessionIdRef.current = existing.id;
-          const results =
-            pendingLocal && pendingLocal.exercises.length > existing.exercises.length
-              ? pendingLocal.exercises
-              : existing.exercises;
-          const resumeIndex = results.length;
-          if (resumeIndex >= exerciseIds.length) {
-            // Alle Übungen bereits erledigt (Crash nach der letzten Übung, vor
-            // dem Abschluss) → jetzt abschließen und feiern.
-            savePendingTrainingSession(uid, childId, sessionDay, {
-              ageGroupAtTest: ageGroup,
-              rngSeed: sessionSeed,
-              exercises: results,
-            });
-            try {
-              await completeTrainingSession(uid, childId, existing.id, results);
-              clearPendingTrainingSession(uid, childId, sessionDay);
-              setState({ step: 'done', results });
-            } catch (err) {
-              setState({
-                step: 'saveError',
-                results,
-                message: err instanceof Error ? err.message : String(err),
-              });
-            }
-            return;
-          }
-          // Checkpoint nur übernehmen, wenn er zur fortzusetzenden Übung gehört.
-          const cp = existing.checkpoint;
-          const cpState =
-            cp?.engineState ??
-            (cp as unknown as { exerciseState?: ExerciseProgressState } | undefined)?.exerciseState;
-          const initialState =
-            cp && cp.exerciseIndex === resumeIndex && cpState && !cpState.done
-              ? cpState
-              : undefined;
-          setState({ step: 'running', index: resumeIndex, results, initialState });
-          return;
-        }
-
-        const input: TrainingSessionInput = {
-          sessionDay,
-          ageGroupAtTest: ageGroup,
-          rngSeed: sessionSeed,
-          exercises: [],
-        };
-        sessionIdRef.current = await startTrainingSession(uid, childId, input);
-        setState({ step: 'running', index: 0, results: [] });
-      } catch (err) {
+    void initializeTrainingSession({
+      uid,
+      childId,
+      ageGroup,
+      sessionDay,
+      sessionSeed,
+      coreCount: exerciseIds.length,
+      rotationQueue,
+      targetDurationMs,
+    })
+      .then((outcome) => {
+        sessionIdRef.current = outcome.sessionId;
+        carryOverRef.current = outcome.carryOver;
+        baseElapsedMsRef.current = outcome.baseElapsedMs;
+        setState(outcome.nextState);
+      })
+      .catch((err) => {
         console.error('Trainingssitzung konnte nicht initialisiert werden', err);
         setState({ step: 'initError', message: err instanceof Error ? err.message : String(err) });
-      }
-    })();
-  }, [uid, childId, sessionDay, ageGroup, sessionSeed, exerciseIds]);
+      });
+  }, [uid, childId, sessionDay, ageGroup, sessionSeed, exerciseIds.length, rotationQueue, targetDurationMs]);
 
-  const pendingUpdateRef = useRef<Promise<void> | null>(null);
-
-  // Checkpoint nach einem Level-Aufstieg (nicht-fatal: der spätere Abschluss
-  // schreibt ohnehin die vollständige Ergebnisliste).
   const handleLevelUp = useCallback(
     (index: number, engineState: ExerciseProgressState) => {
       const sessionId = sessionIdRef.current;
       if (!sessionId) return;
       const promise = updateTrainingSessionProgress(uid, childId, sessionId, {
-        checkpoint: {
-          exerciseIndex: index,
-          exerciseId: exerciseIds[index]!,
-          engineState,
-        },
+        checkpoint: { exerciseIndex: index, exerciseId: rotationQueue[index]!, engineState },
       }).catch((err) => console.error('Checkpoint konnte nicht gespeichert werden', err));
       pendingUpdateRef.current = promise;
     },
-    [uid, childId, exerciseIds],
+    [uid, childId, rotationQueue],
   );
 
   const handleCancel = useCallback(async () => {
@@ -199,24 +298,32 @@ export default function TrainingSessionRunner({
     onCancel();
   }, [onCancel]);
 
-  // Übung abgeschlossen: Ergebnisliste fortschreiben und Checkpoint auf die
-  // nächste Übung (frischer Zustand) setzen. Fehler sind nicht-fatal.
   const handleExerciseComplete = useCallback(
     (index: number, prevResults: ExerciseResult[], result: ExerciseResult) => {
       const results = [...prevResults, result];
-      setState({ step: 'reward', index, results });
+      carryOverRef.current = updateCarryOverLevel(carryOverRef.current, result);
+      const elapsedMs = computeElapsedMs(results, baseElapsedMsRef.current, mountTsRef.current);
+      const hasNext = shouldContinueSession({
+        completedCount: results.length,
+        coreCount: exerciseIds.length,
+        elapsedMs,
+        targetDurationMs,
+      });
+
+      setState({ step: 'reward', index, results, hasNext, elapsedMs });
 
       const sessionId = sessionIdRef.current;
       if (!sessionId) return;
       const nextIndex = index + 1;
+      const nextId = rotationQueue[nextIndex];
       const progress =
-        nextIndex < exerciseIds.length
+        hasNext && nextId
           ? {
               exercises: results,
               checkpoint: {
                 exerciseIndex: nextIndex,
-                exerciseId: exerciseIds[nextIndex]!,
-                engineState: createExerciseProgress(),
+                exerciseId: nextId,
+                engineState: createExerciseProgress(carryOverRef.current[nextId] ?? 1),
               },
             }
           : { exercises: results };
@@ -225,7 +332,7 @@ export default function TrainingSessionRunner({
       );
       pendingUpdateRef.current = promise;
     },
-    [uid, childId, exerciseIds],
+    [uid, childId, exerciseIds.length, rotationQueue, targetDurationMs],
   );
 
   const finish = useCallback(
@@ -269,24 +376,25 @@ export default function TrainingSessionRunner({
     [childId, sessionDay, ageGroup, sessionSeed],
   );
 
-  // Vom Belohnungsschirm weiter — idempotent (Auto-Timer, Button und
-  // Arcade-Confirm können sich überschneiden; nur der erste zählt).
   const continueAfterReward = useCallback(() => {
     setState((prev) => {
       if (prev.step !== 'reward') return prev;
-      if (prev.index + 1 < exerciseIds.length) {
-        return { step: 'running', index: prev.index + 1, results: prev.results };
+      if (prev.hasNext && prev.index + 1 < rotationQueue.length) {
+        const nextIndex = prev.index + 1;
+        const nextId = rotationQueue[nextIndex]!;
+        return {
+          step: 'running',
+          index: nextIndex,
+          results: prev.results,
+          initialState: carryOverInitialState(carryOverRef.current, nextId),
+        };
       }
-      // Abschluss außerhalb des Updaters anstoßen.
       queueMicrotask(() => void finish(prev.results));
       return { step: 'saving', results: prev.results };
     });
-  }, [exerciseIds.length, finish]);
+  }, [rotationQueue, finish]);
 
-  if (exerciseIds.length === 0) {
-    // Sollte der Scheduler nie liefern, schützt aber vor einem leeren Tag.
-    return null;
-  }
+  if (rotationQueue.length === 0) return null;
 
   if (state.step === 'init') {
     return (
@@ -303,14 +411,15 @@ export default function TrainingSessionRunner({
   }
 
   if (state.step === 'running') {
-    const exerciseId = exerciseIds[state.index]!;
+    const exerciseId = rotationQueue[state.index]!;
     const ExerciseComponent = EXERCISE_COMPONENTS[exerciseId];
     const { index, results, initialState } = state;
+    const occurrence = countPriorOccurrences(rotationQueue, index, exerciseId);
     return (
       <ExerciseComponent
         key={`${exerciseId}-${index}`}
         ageGroup={ageGroup}
-        seed={deriveExerciseSeed(sessionSeed, exerciseId)}
+        seed={deriveExerciseSeed(sessionSeed, exerciseId, occurrence)}
         initialState={initialState}
         onLevelUp={(engineState) => handleLevelUp(index, engineState)}
         onCancel={handleCancel}
@@ -321,12 +430,18 @@ export default function TrainingSessionRunner({
 
   if (state.step === 'reward') {
     const finished = state.results[state.results.length - 1]!;
+    const completedCount = state.index + 1;
+    const strip = buildRewardStrip(rotationQueue, exerciseIds.length, completedCount, state.hasNext);
     return (
       <RewardScreen
         exerciseId={finished.exerciseId}
         stars={starsForResult(finished)}
-        dayExerciseIds={exerciseIds}
-        completedCount={state.index + 1}
+        dayExerciseIds={strip}
+        completedCount={completedCount}
+        isLastExercise={!state.hasNext}
+        sessionProgress={
+          targetDurationMs > 0 ? { elapsedMs: state.elapsedMs, targetDurationMs } : undefined
+        }
         onContinue={continueAfterReward}
       />
     );
@@ -356,7 +471,7 @@ export default function TrainingSessionRunner({
   return <SessionCelebration sessionDay={sessionDay} results={state.results} onFinished={onFinished} />;
 }
 
-/** Tagesabschluss-Feier: Konfetti, Fanfare, Sterne-Bilanz (Plan §6.3). */
+/** Startfehler-Ansicht mit Tastatur-/Arcade-Rückkehr. */
 function SessionInitError({ message, onCancel }: { message: string; onCancel: () => void }) {
   useConfirmInput(onCancel);
   return (
@@ -452,6 +567,7 @@ function SessionSaveError({
   );
 }
 
+/** Tagesabschluss-Feier: Konfetti, Fanfare, Sterne-Bilanz (Plan §6.3). */
 function SessionCelebration({
   sessionDay,
   results,
@@ -484,8 +600,8 @@ function SessionCelebration({
       </p>
 
       <div className="text-left bg-slate-50 rounded-2xl p-6 mb-6 space-y-2">
-        {results.map((r) => (
-          <div key={r.exerciseId} className="flex justify-between items-center text-sm gap-4">
+        {results.map((r, idx) => (
+          <div key={`${r.exerciseId}-${idx}`} className="flex justify-between items-center text-sm gap-4">
             <span className="text-slate-500 flex items-center gap-2">
               <span className="text-lg">{EXERCISE_ICONS[r.exerciseId]}</span>
               {EXERCISE_LABELS[r.exerciseId]}

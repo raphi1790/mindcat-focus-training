@@ -32,22 +32,27 @@ Um wissenschaftlich belastbare, reproduzierbare und vergleichbare Daten zu erheb
   * **Exclusion**: Fehlerrate > 40 % führt zum Ausschluss (`quality.excluded = true`).
 
 ### 3. Trainingsübungen & Level-Advancement (Rueda-Parameter)
-Parameter: `a` = Anzahl Level, `b` = Mindest-Trials zum Abschluss, `c` = Kriterium für Levelaufstieg (korrekte Trials in Folge).
+Parameter: `a` = Anzahl Level, `b` = Mindest-Trials zum Abschluss, `c` = Kriterium für Levelaufstieg (korrekte Trials in Folge), `maxTrials` = deterministische Obergrenze je Durchlauf (`3 × b`) gegen Endlosschleifen.
 
-| # | Übung | a | b | c | Spezifikation & Mechanik |
-|---|---|---|---|---|---|
-| 1 | **Side** | 7 | 21 | 3 | Katze stufenlos in der offenen `ArenaWorld` auf Gras bewegen, Schlamm meiden; Gras schrumpft monoton bis Level 7. |
-| 2 | **Chase** | 7 | 21 | 3 | Verfolgung: Katze per stufenloser 8-Wege-Bewegung unter einen vektor-gesteuerten Regenschirm führen. |
-| 3 | **Maze** | 6 | 6 | 1 | Stufenlose Labyrinth-Steuerung mit Wand-Sliding & Corner-Assist. Wände blockieren ohne Bestrafung (`wallBump` als `rawEvents`, ~300 ms Cooldown). |
-| 4 | **Anticipation** | 7 | 21 | 3 | Auftauchpunkt einer geradlinig im Winkel über den Teich schwimmenden Ente am Ufer vorhersagen (`ArenaWorld`). Varianten: durchgehend sichtbar vs. nach ~35 % unter Wasser verdeckt. |
-| 5 | **Discrimination**| 7 | 21 | 3 | Multiattribut-Portrait merken. In der Delay-Variante verschwindet die Vorlage vollständig während der Auswahl. |
-| 6 | **Number** | 5 | 45 | 9 | Arabische Ziffern aus zwei Mengen zuordnen (Symbol-Matching). |
-| 7 | **Number-Stroop** | 6 | 18 | 3 (inkongr.) | Größere Menge wählen; Konflikt zwischen Anzahl und Ziffernwert. Frühe Level mit Früchten, spätere mit Ziffern. |
-| 8 | **Farmer** | 7 | 66 | 6 (≥1 No-Go)| Go/No-Go Inhibitionskontrolle: Schaf = Go, Wolf = No-Go. **Nur Kohorte 6 Jahre**. |
+| # | Übung | a | b | c | maxTrials | Spezifikation & Mechanik |
+|---|---|---|---|---|---|---|
+| 1 | **Side** | 7 | 21 | 3 | 63 | Katze stufenlos in der offenen `ArenaWorld` auf Gras bewegen, Schlamm meiden; Gras schrumpft monoton bis Level 7. |
+| 2 | **Chase** | 7 | 21 | 3 | 63 | Verfolgung: Katze per stufenloser 8-Wege-Bewegung unter einen vektor-gesteuerten Regenschirm führen. |
+| 3 | **Maze** | 6 | 6 | 1 | 18 | Stufenlose Labyrinth-Steuerung mit Wand-Sliding & Corner-Assist. Wände blockieren ohne Bestrafung (`wallBump` als `rawEvents`, ~300 ms Cooldown). |
+| 4 | **Anticipation** | 7 | 21 | 3 | 63 | Auftauchpunkt einer geradlinig im Winkel über den Teich schwimmenden Ente am Ufer vorhersagen (`ArenaWorld`). Varianten: durchgehend sichtbar vs. nach ~35 % unter Wasser verdeckt. |
+| 5 | **Discrimination**| 7 | 21 | 3 | 63 | Multiattribut-Portrait merken. In der Delay-Variante verschwindet die Vorlage vollständig während der Auswahl. |
+| 6 | **Number** | 5 | 45 | 9 | 135 | Arabische Ziffern aus zwei Mengen zuordnen (Symbol-Matching). |
+| 7 | **Number-Stroop** | 6 | 18 | 3 (inkongr.) | 54 | Größere Menge wählen; Konflikt zwischen Anzahl und Ziffernwert. Frühe Level mit Früchten, spätere mit Ziffern. |
+| 8 | **Farmer** | 7 | 66 | 6 (≥1 No-Go)| 198 | Go/No-Go Inhibitionskontrolle: Schaf = Go, Wolf = No-Go. **Nur Kohorte 6 Jahre**. |
+
+* **Max-Level-Streak-Latch (`masteredMaxLevel`)**: Sobald auf dem Maximallevel `a` einmal `streak >= c` (inkl. etwaigem Qualifier wie ≥ 1 No-Go bei Farmer) erreicht wurde, bleibt `masteredMaxLevel = true` gelatcht, sodass spätere Fehler beim Auffüllen auf `b` (`minTrials`) die bereits erreichte Meisterung nicht löschen.
+* **Endlosschleifen-Schutz (`maxTrials`)**: Erreicht ein Kind `totalTrials >= maxTrials` (`3 × b`), endet die Übung regulär und motivierend mit `done = true`; `highestLevel` dokumentiert real das erreichte Level (`1..a`).
+* **Sitzungs-Zeitbudget (~30–45 Min., Rueda et al., 2005)**: Jeder der 5 Trainingstage absolviert zuerst seine Tages-Kernübungen und rotiert anschließend geordnet durch das altersgerechte Curriculum (`buildSessionRotation`), bis das konfigurierbare Zeitbudget (`SESSION_TARGET_DURATION_MS = 35 Min.`) erreicht ist (sauberer Abschluss stets nach Übungsende, niemals mitten im Trial; harte Sicherheitsgrenze `MAX_EXERCISES_PER_SESSION = 25` unterhalb des Firestore-Rules-Limits von 30).
+* **Tagübergreifendes Level-Carry-Over (`computeCarryOverLevels`)**: Beim Erstkontakt startet eine Übung auf Level 1. An Folgetagen (und bei Wiederholungen innerhalb einer Sitzung) setzt das Kind auf dem zuvor erreichten `highestLevel` fort; wurde `maxLevel` bereits erreicht, erfolgt der Wiedereinstieg auf `max(1, maxLevel - 1)` zur Konsolidierung. Standalone- und unvollständige Sitzungen fließen nicht in den Protokoll-Carry-Over ein.
 
 ### 4. Deterministische Sequenzen & Persistenz
-* **Seeded RNG**: Feste Tages-Seeds (`mindcat-v1:day{n}:{exerciseId}`) sorgen dafür, dass alle Kinder identische Bedingungen erhalten. Sub-RNG pro Trial garantiert Unabhängigkeit von vorherigen Zügen und StrictMode-Resilienz.
-* **Checkpointing**: Trainingssitzungen starten als `in-progress`. Nach jedem Level-Aufstieg wird ein Checkpoint geschrieben. Bei Abbruch/Reload wird am Checkpoint fortgesetzt. Erst nach dem Tag wird der Status `completed`.
+* **Seeded RNG**: Feste Tages-Seeds (`mindcat-v1:day{n}:{exerciseId}`, bei Wiederholung im selben Tag `:r{k}`) sorgen dafür, dass alle Kinder identische Bedingungen erhalten. Sub-RNG pro Trial garantiert Unabhängigkeit von vorherigen Zügen und StrictMode-Resilienz.
+* **Checkpointing**: Trainingssitzungen starten als `in-progress`. Nach jedem Level-Aufstieg wird ein Checkpoint geschrieben (inkl. `masteredMaxLevel` und `rawEvents`). Bei Abbruch/Reload wird am Checkpoint fortgesetzt. Erst nach dem Tag wird der Status `completed`.
 
 ## Konsequenzen
 * Alle Implementierungen und künftigen Tickets müssen diese Parameter und Toleranzen zwingend einhalten.
