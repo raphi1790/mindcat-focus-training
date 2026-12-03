@@ -21,16 +21,11 @@ for (const envPath of [
   }
 }
 
-// 2. Dynamically import Firebase and app modules after environment is loaded
-const {
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  connectAuthEmulator,
-} = await import('firebase/auth');
-const { connectFirestoreEmulator } = await import('firebase/firestore');
-const { auth, db } = await import('../src/services/firebase');
-const { seedParticipant } = await import('../src/validation/seedParticipant');
 import type { AgeGroup, StudyGroup } from '../src/data/schema';
+
+const PRODUCTION_PROJECT_ID = 'mindcat-focus-training';
+const EMULATOR_DEFAULT_EMAIL = 'test-supervisor@mindcat.local';
+const EMULATOR_DEFAULT_PASSWORD = 'Test123456!';
 
 function printHelp(): void {
   console.log(`
@@ -50,11 +45,69 @@ Optionen:
   -d, --days <0-5>      Anzahl der Trainingstage (Default: 5)
       --no-post         Post-Assessment überspringen (Default: false)
   -s, --seed <string>   RNG-Seed für deterministische Simulation
-  -e, --email <email>   E-Mail des Betreuers (Default: SEED_USER_EMAIL oder test@mindcat.local)
-  -p, --password <pw>   Passwort des Betreuers (Default: SEED_USER_PASSWORD oder Test123456!)
+  -e, --email <email>   E-Mail des Betreuers (nur im Emulator mit Default)
+  -p, --password <pw>   Passwort des Betreuers (nur im Emulator mit Default)
       --emulator        Verbindung zu lokalem Firebase-Emulator herstellen
+      --allow-remote    Explizite Freigabe für Remote-Qual-/Dev-Projekte
+                        (erfordert --email/--password oder SEED_USER_*;
+                         Produktion '${PRODUCTION_PROJECT_ID}' bleibt gesperrt)
   -h, --help            Hilfe anzeigen
 `);
+}
+
+function resolveCredentialsAndGuard(params: {
+  useEmulator: boolean;
+  allowRemote: boolean;
+  projectId: string;
+  emailArg?: string;
+  passwordArg?: string;
+}): { email: string; password: string } {
+  const explicitEmail = params.emailArg || process.env.SEED_USER_EMAIL;
+  const explicitPassword = params.passwordArg || process.env.SEED_USER_PASSWORD;
+
+  if (params.useEmulator) {
+    return {
+      email: explicitEmail || EMULATOR_DEFAULT_EMAIL,
+      password: explicitPassword || EMULATOR_DEFAULT_PASSWORD,
+    };
+  }
+
+  const projectId = params.projectId.trim();
+  if (projectId === PRODUCTION_PROJECT_ID) {
+    console.error(
+      `❌ Abbruch: Seeding gegen das Produktionsprojekt "${PRODUCTION_PROJECT_ID}" ist strikt verboten! ` +
+        'Nutze --emulator oder ein separates Qual-/Dev-Projekt.',
+    );
+    process.exit(1);
+  }
+  if (!projectId) {
+    console.error(
+      '❌ Abbruch: VITE_FIREBASE_PROJECT_ID ist nicht gesetzt. Für lokale Tests --emulator verwenden.',
+    );
+    process.exit(1);
+  }
+  if (!params.allowRemote) {
+    console.error(
+      `❌ Abbruch: Remote-Zugriff auf Projekt "${projectId}" erfordert explizit --allow-remote ` +
+        '(oder --emulator für lokale Läufe).',
+    );
+    process.exit(1);
+  }
+  if (!explicitEmail || !explicitPassword) {
+    console.error(
+      '❌ Abbruch: Remote-Seeding (--allow-remote) verlangt explizite Zugangsdaten ' +
+        '(--email / SEED_USER_EMAIL und --password / SEED_USER_PASSWORD).',
+    );
+    process.exit(1);
+  }
+  if (explicitPassword === EMULATOR_DEFAULT_PASSWORD) {
+    console.error(
+      '❌ Abbruch: Das Emulator-Standardpasswort darf nicht gegen ein Remote-Firebase-Projekt verwendet werden.',
+    );
+    process.exit(1);
+  }
+
+  return { email: explicitEmail, password: explicitPassword };
 }
 
 async function main(): Promise<void> {
@@ -70,6 +123,7 @@ async function main(): Promise<void> {
       email: { type: 'string', short: 'e' },
       password: { type: 'string', short: 'p' },
       emulator: { type: 'boolean', default: false },
+      'allow-remote': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
     allowPositionals: false,
@@ -99,15 +153,38 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const email = values.email || process.env.SEED_USER_EMAIL || 'test-supervisor@mindcat.local';
-  const password = values.password || process.env.SEED_USER_PASSWORD || 'Test123456!';
+  const useEmulator = Boolean(values.emulator) || Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+  const { email, password } = resolveCredentialsAndGuard({
+    useEmulator,
+    allowRemote: Boolean(values['allow-remote']),
+    projectId: process.env.VITE_FIREBASE_PROJECT_ID || '',
+    emailArg: values.email,
+    passwordArg: values.password,
+  });
   const withPost = !values['no-post'] && daysNum === 5;
 
+  // 2. Dynamically import Firebase and app modules after guard checks pass
+  const {
+    createUserWithEmailAndPassword,
+    signInWithEmailAndPassword,
+    connectAuthEmulator,
+  } = await import('firebase/auth');
+  const { connectFirestoreEmulator } = await import('firebase/firestore');
+  const { auth, db } = await import('../src/services/firebase');
+  const { seedParticipant } = await import('../src/validation/seedParticipant');
+
+  // Double-check configured Firebase app projectId when running remotely
+  if (!useEmulator && db.app.options.projectId === PRODUCTION_PROJECT_ID) {
+    console.error(
+      `❌ Abbruch: Seeding gegen das Produktionsprojekt "${PRODUCTION_PROJECT_ID}" ist strikt verboten!`,
+    );
+    process.exit(1);
+  }
+
   // Emulator-Support
-  const useEmulator = values.emulator || Boolean(process.env.FIRESTORE_EMULATOR_HOST);
   if (useEmulator) {
     const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
-    const [host, portStr] = firestoreHost.split(':');
+    const [host = '127.0.0.1', portStr = '8080'] = firestoreHost.split(':');
     connectFirestoreEmulator(db, host, parseInt(portStr || '8080', 10));
 
     const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099';
