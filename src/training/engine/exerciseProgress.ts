@@ -1,14 +1,20 @@
 import type { ExerciseId, ExerciseResult, PerLevelStats } from '../../data/schema';
 
 /**
- * Verallgemeinerte a/b/c-Level-Logik für alle Trainingsübungen (Plan §6.1/§6.2).
+ * Verallgemeinerte a/b/c-Level-Logik für alle Trainingsübungen (Plan §6.1/§6.2,
+ * Issue #70).
  *
- * a = `levels`, b = `minTrials`, c = `advanceStreak`. Ein Level steigt, sobald
- * `advanceStreak` korrekte Trials in Folge erreicht sind (Fehler setzen den
- * Streak zurück). Auf dem letzten Level schließt die Übung ab, sobald der
- * Streak erneut erreicht ist UND mindestens `minTrials` Trials insgesamt
- * gespielt wurden — reproduziert exakt das Verhalten der bisherigen
- * `TrainingGrid.jsx` (Side: a=7, b=21, c=3).
+ * a = `levels`, b = `minTrials`, c = `advanceStreak`, plus `maxTrials`-Cap
+ * (Default `3 * minTrials`) gegen Endlosschleifen:
+ *  - Ein Level steigt, sobald `advanceStreak` korrekte Trials in Folge
+ *    erreicht sind (Fehler setzen den Streak zurück).
+ *  - Auf dem letzten Level (`level === config.levels`) wird eine einmal
+ *    erreichte Meisterung (`streak >= advanceStreak && qualifierSeenInStreak`)
+ *    als `masteredMaxLevel = true` gelatcht, sodass ein späterer Fehler beim
+ *    Auffüllen bis `minTrials` den bereits geschafften Aufstiegs-Streak nicht
+ *    mehr löscht.
+ *  - Die Übung schließt mit `done = true` ab, sobald `(masteredMaxLevel &&
+ *    totalTrials >= minTrials)` ODER `totalTrials >= maxTrials` erreicht ist.
  *
  * Zwei optionale Flags pro Trial decken Sonderfälle ab, ohne die Engine pro
  * Übung zu forken:
@@ -27,6 +33,12 @@ export interface LevelConfig {
   minTrials: number;
   /** Korrekte Trials in Folge für einen Level-Aufstieg (c). */
   advanceStreak: number;
+  /** Obergrenze je Übungs-Durchlauf gegen Endlosschleifen (Default: `3 * minTrials`). */
+  maxTrials?: number;
+}
+
+export function effectiveMaxTrials(config: LevelConfig): number {
+  return config.maxTrials ?? Math.max(config.minTrials * 3, config.levels * config.advanceStreak);
 }
 
 export type TrialResultKind = 'correct' | 'error' | 'missed';
@@ -44,6 +56,8 @@ export interface ExerciseProgressState {
   level: number;
   streak: number;
   qualifierSeenInStreak: boolean;
+  /** Latch: wurde der Aufstiegs-Streak auf `config.levels` bereits erreicht? */
+  masteredMaxLevel: boolean;
   totalTrials: number;
   correct: number;
   errors: number;
@@ -60,6 +74,7 @@ export function createExerciseProgress(initialLevel = 1): ExerciseProgressState 
     level: initialLevel,
     streak: 0,
     qualifierSeenInStreak: false,
+    masteredMaxLevel: false,
     totalTrials: 0,
     correct: 0,
     errors: 0,
@@ -96,6 +111,7 @@ export function applyTrialOutcome(
   currentStats.trials += 1;
 
   let { level, streak, qualifierSeenInStreak, correct, errors, missed } = state;
+  let masteredMaxLevel = state.masteredMaxLevel ?? false;
   const totalTrials = state.totalTrials + 1;
 
   if (outcome.result === 'correct') {
@@ -117,17 +133,19 @@ export function applyTrialOutcome(
     qualifierSeenInStreak = false;
   }
 
-  let done = false;
   if (streak >= config.advanceStreak && qualifierSeenInStreak) {
     if (level < config.levels) {
       level += 1;
       streak = 0;
       qualifierSeenInStreak = false;
       perLevel.push({ level, trials: 0, correct: 0, errors: 0, missed: 0 });
-    } else if (totalTrials >= config.minTrials) {
-      done = true;
+    } else {
+      masteredMaxLevel = true;
     }
   }
+
+  const maxTrials = effectiveMaxTrials(config);
+  const done = (masteredMaxLevel && totalTrials >= config.minTrials) || totalTrials >= maxTrials;
 
   const rawEvents =
     rawEvent !== undefined
@@ -146,6 +164,7 @@ export function applyTrialOutcome(
     level,
     streak,
     qualifierSeenInStreak,
+    masteredMaxLevel,
     totalTrials,
     correct,
     errors,
@@ -163,12 +182,15 @@ export function finalizeExerciseResult(
   durationMs: number,
   rawEvents?: Record<string, unknown>[],
 ): ExerciseResult {
-  // Tatsächlich in diesem Durchlauf abgeschlossene Level (bei Einstieg auf
-  // Level 7 und Abschluss von Level 7 → 1 statt 7; bei regulärem Start ab
-  // Level 1 identisch zu `state.level`).
-  const levelsCompleted = state.done
-    ? Math.max(1, state.perLevel.length)
-    : Math.max(0, state.perLevel.length - 1);
+  // Tatsächlich in diesem Durchlauf abgeschlossene Level:
+  // - bei regulärer Meisterung des Maximallevels (`masteredMaxLevel`): alle
+  //   gespielten Level (`perLevel.length`),
+  // - bei Abbruch oder Erreichen des `maxTrials`-Caps ohne Meisterung des
+  //   aktuellen Levels: nur die zuvor gemeisterten Level (`perLevel.length - 1`).
+  const levelsCompleted =
+    state.done && state.masteredMaxLevel
+      ? Math.max(1, state.perLevel.length)
+      : Math.max(0, state.perLevel.length - 1);
 
   return {
     exerciseId,

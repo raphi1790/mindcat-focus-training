@@ -4,14 +4,65 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as firestore from "../data/firestore";
 import type { ExerciseResult, TrainingSession } from "../data/schema";
 import { soundManager } from "../ui";
+import type { ExerciseProps } from "./types";
 import TrainingSessionRunner from "./TrainingSessionRunner";
+
+const exerciseCaptures: { id: string; props: ExerciseProps }[] = [];
 
 vi.mock("../data/firestore", () => ({
   findInProgressSession: vi.fn(),
+  listTrainingSessions: vi.fn(),
   startTrainingSession: vi.fn(),
   updateTrainingSessionProgress: vi.fn(),
   completeTrainingSession: vi.fn(),
 }));
+
+vi.mock("./exercises", () => {
+  const makeStub = (id: string) => {
+    return function StubExercise(props: ExerciseProps) {
+      exerciseCaptures.push({ id, props });
+      const startLevel = props.initialState?.level ?? 1;
+      return (
+        <div data-testid={`stub-${id}`} data-start-level={startLevel} data-seed={props.seed}>
+          <button
+            type="button"
+            onClick={() =>
+              props.onComplete({
+                exerciseId: id as ExerciseResult["exerciseId"],
+                levelsCompleted: 1,
+                highestLevel: Math.min(7, startLevel + 1),
+                trials: 21,
+                correct: 21,
+                errors: 0,
+                missed: 0,
+                trialToAdvanceRate: 21,
+                durationMs: 15 * 60 * 1000,
+                perLevel: [{ level: startLevel, trials: 21, correct: 21, errors: 0 }],
+              })
+            }
+          >
+            Finish {id}
+          </button>
+        </div>
+      );
+    };
+  };
+
+  return {
+    EXERCISE_COMPONENTS: {
+      side: makeStub("side"),
+      chase: makeStub("chase"),
+      maze: makeStub("maze"),
+      "anticipation-visible": makeStub("anticipation-visible"),
+      "anticipation-invisible": makeStub("anticipation-invisible"),
+      discrimination: makeStub("discrimination"),
+      "discrimination-delay": makeStub("discrimination-delay"),
+      number: makeStub("number"),
+      "number-stroop": makeStub("number-stroop"),
+      farmer: makeStub("farmer"),
+    },
+  };
+});
 
 const sampleExerciseResult: ExerciseResult = {
   exerciseId: "side",
@@ -26,11 +77,14 @@ const sampleExerciseResult: ExerciseResult = {
   perLevel: [{ level: 1, trials: 3, correct: 3, errors: 0 }],
 };
 
-describe("TrainingSessionRunner — Eingabebestätigung (useConfirmInput)", () => {
+describe("TrainingSessionRunner — Eingabebestätigung, Carry-Over & Zeitbudget", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    exerciseCaptures.length = 0;
     localStorage.clear();
     vi.spyOn(soundManager, "play").mockImplementation(() => {});
+    vi.mocked(firestore.listTrainingSessions).mockResolvedValue([]);
+    vi.mocked(firestore.updateTrainingSessionProgress).mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -43,7 +97,6 @@ describe("TrainingSessionRunner — Eingabebestätigung (useConfirmInput)", () =
     const onFinished = vi.fn();
     const onCancel = vi.fn();
 
-    // Simuliere: Sitzung hat bereits alle Übungen absolviert
     const existingSession: TrainingSession = {
       id: "sess-1",
       sessionDay: 1,
@@ -64,23 +117,21 @@ describe("TrainingSessionRunner — Eingabebestätigung (useConfirmInput)", () =
         ageGroup={4}
         sessionDay={1}
         exerciseIds={["side"]}
+        targetDurationMs={0}
         onFinished={onFinished}
         onCancel={onCancel}
-      />
+      />,
     );
 
-    // Warten auf Mount-Initialisierung & Celebration-Screen
     await act(async () => {
       await Promise.resolve();
     });
 
     expect(screen.getByText("Trainingstag 1 geschafft!")).toBeDefined();
 
-    // Tastatur-Bestätigung per Enter
     fireEvent.keyDown(window, { key: "Enter" });
     expect(onFinished).toHaveBeenCalledTimes(1);
 
-    // Tastatur-Bestätigung per Leertaste
     fireEvent.keyDown(window, { key: " " });
     expect(onFinished).toHaveBeenCalledTimes(2);
   });
@@ -101,7 +152,7 @@ describe("TrainingSessionRunner — Eingabebestätigung (useConfirmInput)", () =
 
     vi.mocked(firestore.findInProgressSession).mockResolvedValue(existingSession);
     vi.mocked(firestore.completeTrainingSession).mockRejectedValueOnce(
-      new Error("Speicher-Timeout bei Sitzungsabschluss")
+      new Error("Speicher-Timeout bei Sitzungsabschluss"),
     );
 
     render(
@@ -111,9 +162,10 @@ describe("TrainingSessionRunner — Eingabebestätigung (useConfirmInput)", () =
         ageGroup={4}
         sessionDay={1}
         exerciseIds={["side"]}
+        targetDurationMs={0}
         onFinished={onFinished}
         onCancel={onCancel}
-      />
+      />,
     );
 
     await act(async () => {
@@ -121,11 +173,8 @@ describe("TrainingSessionRunner — Eingabebestätigung (useConfirmInput)", () =
     });
 
     expect(screen.getByText("Speichern fehlgeschlagen")).toBeDefined();
-    expect(
-      screen.getByText("Speicher-Timeout bei Sitzungsabschluss")
-    ).toBeDefined();
+    expect(screen.getByText("Speicher-Timeout bei Sitzungsabschluss")).toBeDefined();
 
-    // Zweiter Versuch gelingt
     vi.mocked(firestore.completeTrainingSession).mockResolvedValueOnce(undefined);
 
     await act(async () => {
@@ -139,9 +188,7 @@ describe("TrainingSessionRunner — Eingabebestätigung (useConfirmInput)", () =
     const onFinished = vi.fn();
     const onCancel = vi.fn();
 
-    vi.mocked(firestore.findInProgressSession).mockRejectedValueOnce(
-      new Error("Netzwerk offline")
-    );
+    vi.mocked(firestore.findInProgressSession).mockRejectedValueOnce(new Error("Netzwerk offline"));
 
     render(
       <TrainingSessionRunner
@@ -150,9 +197,10 @@ describe("TrainingSessionRunner — Eingabebestätigung (useConfirmInput)", () =
         ageGroup={4}
         sessionDay={1}
         exerciseIds={["side"]}
+        targetDurationMs={0}
         onFinished={onFinished}
         onCancel={onCancel}
-      />
+      />,
     );
 
     await act(async () => {
@@ -198,6 +246,7 @@ describe("TrainingSessionRunner — Eingabebestätigung (useConfirmInput)", () =
         ageGroup={4}
         sessionDay={2}
         exerciseIds={["side"]}
+        targetDurationMs={0}
         onFinished={onFinished}
         onCancel={onCancel}
       />,
@@ -223,5 +272,82 @@ describe("TrainingSessionRunner — Eingabebestätigung (useConfirmInput)", () =
     expect(onCancel).toHaveBeenCalledTimes(1);
 
     vi.unstubAllGlobals();
+  });
+
+  it("Zeitbudget & Level-Carry-Over (Issue #70): übernimmt Vortages-Levels und rotiert bis targetDurationMs erreicht ist", async () => {
+    const priorDay1: TrainingSession = {
+      id: "day-1",
+      sessionDay: 1,
+      mode: "training",
+      ageGroupAtTest: 4,
+      status: "completed",
+      rngSeed: "mindcat-v1:day1",
+      exercises: [
+        { ...sampleExerciseResult, exerciseId: "side", highestLevel: 4 },
+        { ...sampleExerciseResult, exerciseId: "chase", highestLevel: 7 },
+      ],
+      timestamp: new Date(),
+    };
+    const ignoredStandalone: TrainingSession = {
+      id: "solo-1",
+      sessionDay: 0,
+      mode: "standalone",
+      ageGroupAtTest: 4,
+      status: "completed",
+      rngSeed: "solo",
+      exercises: [{ ...sampleExerciseResult, exerciseId: "side", highestLevel: 7 }],
+      timestamp: new Date(),
+    };
+
+    vi.mocked(firestore.findInProgressSession).mockResolvedValue(null);
+    vi.mocked(firestore.listTrainingSessions).mockResolvedValue([priorDay1, ignoredStandalone]);
+    vi.mocked(firestore.startTrainingSession).mockResolvedValue("sess-day-2");
+    vi.mocked(firestore.completeTrainingSession).mockResolvedValue(undefined);
+
+    // Zielzeitbudget 30 Min., jede Stub-Übung dauert 15 Min. → core ['side'] + Rotation ['chase']
+    render(
+      <TrainingSessionRunner
+        uid="u1"
+        childId="c1"
+        ageGroup={4}
+        sessionDay={2}
+        exerciseIds={["side"]}
+        targetDurationMs={30 * 60 * 1000}
+        onFinished={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Übung 1 (side): startet dank Tag-1-Carry-Over auf Level 4 (nicht 7 aus Standalone!)
+    const sideEl = screen.getByTestId("stub-side");
+    expect(sideEl.getAttribute("data-start-level")).toBe("4");
+
+    // Side abschließen (15 / 30 Min.) → RewardScreen zeigt Fortsetzung statt Tagesabschluss
+    fireEvent.click(screen.getByRole("button", { name: "Finish side" }));
+    expect(screen.getByText(/Weiter geht’s!/)).toBeDefined();
+    expect(screen.getByText(/15 \/ 30 Min\./)).toBeDefined();
+
+    // Weiter zur rotierten nächsten Curriculum-Übung (chase): startet nach maxLevel 7 auf Konsolidierungs-Level 6
+    fireEvent.click(screen.getByRole("button", { name: /Weiter geht’s!/ }));
+    const chaseEl = screen.getByTestId("stub-chase");
+    expect(chaseEl.getAttribute("data-start-level")).toBe("6");
+
+    // Chase abschließen (30 / 30 Min.) → Zeitbudget erreicht, RewardScreen bietet Tagesabschluss
+    fireEvent.click(screen.getByRole("button", { name: "Finish chase" }));
+    expect(screen.getByText(/Zum Tagesabschluss/)).toBeDefined();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Zum Tagesabschluss/ }));
+      await Promise.resolve();
+    });
+
+    expect(firestore.completeTrainingSession).toHaveBeenCalledTimes(1);
+    const savedExercises = vi.mocked(firestore.completeTrainingSession).mock.calls[0]?.[3] ?? [];
+    expect(savedExercises.map((e) => e.exerciseId)).toEqual(["side", "chase"]);
+    expect(screen.getByText("Trainingstag 2 geschafft!")).toBeDefined();
   });
 });

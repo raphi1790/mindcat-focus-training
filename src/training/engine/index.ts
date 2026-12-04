@@ -1,6 +1,7 @@
 export {
   applyTrialOutcome,
   createExerciseProgress,
+  effectiveMaxTrials,
   finalizeExerciseResult,
 } from './exerciseProgress';
 export type { ExerciseProgressState, LevelConfig, TrialOutcome, TrialResultKind } from './exerciseProgress';

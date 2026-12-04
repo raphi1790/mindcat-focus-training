@@ -1,10 +1,19 @@
 import { createRng, type Rng } from '../platform/rng';
 import type { AgeGroup, ExerciseId, ExerciseResult, TrainingSessionInput } from '../data/schema';
-import { buildTrainingPlan } from '../training/scheduler';
+import {
+  MAX_EXERCISES_PER_SESSION,
+  SESSION_TARGET_DURATION_MS,
+  buildSessionRotation,
+  buildTrainingPlan,
+  computeCarryOverLevels,
+  shouldContinueSession,
+  updateCarryOverLevel,
+} from '../training/scheduler';
 import { EXERCISE_CONFIGS } from '../training/exerciseConfigs';
 import {
   applyTrialOutcome,
   createExerciseProgress,
+  effectiveMaxTrials,
   finalizeExerciseResult,
   type LevelConfig,
   type TrialOutcome,
@@ -12,20 +21,16 @@ import {
 } from '../training/engine';
 
 /**
- * Simuliert das 5-Tage-Trainingsprogramm für den Pilotlauf (Plan §9 Phase 6),
- * indem der echte Scheduler (`buildTrainingPlan`), die echten a/b/c-Konfigs
- * (`EXERCISE_CONFIGS`) und der echte Advancement-Reducer (`applyTrialOutcome`)
- * mit einem simulierten Spieler durchlaufen werden.
- *
- * Der simulierte Spieler ist adaptiv-erfolgreich: Da die Übungen streak-basiert
- * aufsteigen, schließt er jede Übung über alle Level ab; die Altersgruppe steuert
- * nur seine Trefferquote (→ Trial-to-Advance-Rate, Studie Tabelle 1).
+ * Simuliert das 5-Tage-Trainingsprogramm für den Pilotlauf (Plan §9 Phase 6,
+ * Issue #70), indem der echte Scheduler (`buildTrainingPlan`,
+ * `buildSessionRotation`, `computeCarryOverLevels`, `shouldContinueSession`),
+ * die echten a/b/c/`maxTrials`-Konfigs (`EXERCISE_CONFIGS`) und der echte
+ * Advancement-Reducer (`applyTrialOutcome`) durchlaufen werden.
  */
 
-/** Wie viele Sekunden ein Trial im Schnitt „dauert" (nur für durationMs-Plausibilität). */
-const MS_PER_TRIAL = 1500;
+/** Realistische mittlere Trial-Dauer inkl. Bewegung/ISI/Feedback/Pausen (~7 s). */
+const MS_PER_TRIAL = 7000;
 
-/** Übungen mit Sonderfall-Flags im Advancement (vgl. exerciseProgress-Doku). */
 type SpecialCase = 'number-stroop' | 'farmer' | 'none';
 
 function specialCaseOf(exerciseId: ExerciseId): SpecialCase {
@@ -49,27 +54,22 @@ function drawOutcome(rng: Rng, accuracy: number, special: SpecialCase): TrialOut
   return outcome;
 }
 
-/** Sicherheitsnetz gegen Nicht-Termination bei pathologisch schlechten Seeds. */
-const MAX_TRIALS_PER_EXERCISE = 5000;
-
 export function simulateExercise(
   exerciseId: ExerciseId,
   rng: Rng,
   accuracy: number,
+  initialLevel = 1,
 ): ExerciseResult {
   const config: LevelConfig = EXERCISE_CONFIGS[exerciseId];
+  const maxTrials = effectiveMaxTrials(config);
   const special = specialCaseOf(exerciseId);
-  let state = createExerciseProgress();
+  let state = createExerciseProgress(initialLevel);
 
-  let guard = 0;
   while (!state.done) {
-    if (guard++ >= MAX_TRIALS_PER_EXERCISE) {
-      throw new Error(
-        `Übung ${exerciseId} terminierte nicht in ${MAX_TRIALS_PER_EXERCISE} Trials ` +
-          `(Level ${state.level}/${config.levels}) — Advancement-Konfiguration prüfen.`,
-      );
-    }
     state = applyTrialOutcome(state, config, drawOutcome(rng, accuracy, special));
+    if (state.totalTrials > maxTrials) {
+      throw new Error(`Übung ${exerciseId} überschritt maxTrials (${maxTrials})`);
+    }
   }
 
   return finalizeExerciseResult(exerciseId, state, state.totalTrials * MS_PER_TRIAL);
@@ -84,21 +84,54 @@ export interface SimulatedTrainingDay {
 }
 
 /**
- * Simuliert alle 5 Trainingstage einer Altersgruppe und liefert je Tag ein
- * fertiges `TrainingSessionInput` (so, wie es der `TrainingSessionRunner`
- * persistieren würde).
+ * Simuliert alle 5 Trainingstage einer Altersgruppe mit tagübergreifendem
+ * Level-Carry-Over und Rueda-Zeitbudget (`targetDurationMs`, Default 35 Min.).
  */
-export function simulateTrainingProgram(ageGroup: AgeGroup, seed: string): SimulatedTrainingDay[] {
+export function simulateTrainingProgram(
+  ageGroup: AgeGroup,
+  seed: string,
+  targetDurationMs: number = SESSION_TARGET_DURATION_MS,
+): SimulatedTrainingDay[] {
   const plan = buildTrainingPlan(ageGroup);
   const accuracy = ACCURACY_BY_AGE[ageGroup];
+  const completedHistory: {
+    status: 'completed';
+    mode: 'training';
+    sessionDay: number;
+    exercises: ExerciseResult[];
+  }[] = [];
 
-  return plan.map((exerciseIds, dayIndex) => {
+  return plan.map((coreExercises, dayIndex) => {
     const sessionDay = dayIndex + 1;
     const sessionSeed = `${seed}:day${sessionDay}`;
-    const exercises = exerciseIds.map((exerciseId) => {
-      const rng = createRng(`${sessionSeed}:${exerciseId}`);
-      return simulateExercise(exerciseId, rng, accuracy);
-    });
+    const queue = buildSessionRotation(ageGroup, coreExercises, MAX_EXERCISES_PER_SESSION);
+    let carryOver = computeCarryOverLevels(completedHistory, ageGroup);
+
+    const exercises: ExerciseResult[] = [];
+    const seenCounts = new Map<ExerciseId, number>();
+    let elapsedMs = 0;
+
+    while (
+      shouldContinueSession({
+        completedCount: exercises.length,
+        coreCount: coreExercises.length,
+        elapsedMs,
+        targetDurationMs,
+      })
+    ) {
+      const exerciseId = queue[exercises.length]!;
+      const occurrence = seenCounts.get(exerciseId) ?? 0;
+      seenCounts.set(exerciseId, occurrence + 1);
+      const exSeed =
+        occurrence === 0 ? `${sessionSeed}:${exerciseId}` : `${sessionSeed}:${exerciseId}:r${occurrence}`;
+      const startLevel = carryOver[exerciseId] ?? 1;
+      const result = simulateExercise(exerciseId, createRng(exSeed), accuracy, startLevel);
+      exercises.push(result);
+      carryOver = updateCarryOverLevel(carryOver, result);
+      elapsedMs += result.durationMs;
+    }
+
+    completedHistory.push({ status: 'completed', mode: 'training', sessionDay, exercises });
     return {
       sessionDay,
       input: { sessionDay, ageGroupAtTest: ageGroup, rngSeed: sessionSeed, exercises },

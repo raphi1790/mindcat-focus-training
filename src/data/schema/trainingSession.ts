@@ -44,6 +44,8 @@ export const exerciseProgressStateSchema = z.object({
   level: z.number().int().min(1),
   streak: z.number().int().nonnegative(),
   qualifierSeenInStreak: z.boolean(),
+  /** Latch für erreichte Maximallevel-Meisterung (optional für Alt-Checkpoints). */
+  masteredMaxLevel: z.boolean().optional().default(false),
   totalTrials: z.number().int().nonnegative(),
   correct: z.number().int().nonnegative(),
   errors: z.number().int().nonnegative(),
@@ -92,7 +94,7 @@ export const trainingCheckpointInputSchema = z.object({
   engineState: exerciseProgressStateSchema,
   exerciseState: exerciseProgressStateSchema.optional(),
 });
-export type TrainingCheckpointInput = z.infer<typeof trainingCheckpointInputSchema>;
+export type TrainingCheckpointInput = z.input<typeof trainingCheckpointInputSchema>;
 
 /** Checkpoint-Lese-Form: zusätzlich der Server-Zeitstempel (→ Date). */
 export const trainingCheckpointSchema = trainingCheckpointInputSchema.extend({
@@ -125,7 +127,7 @@ export const trainingSessionProgressSchema = z.object({
   exercises: z.array(exerciseResultSchema).optional(),
   checkpoint: trainingCheckpointInputSchema.optional(),
 });
-export type TrainingSessionProgress = z.infer<typeof trainingSessionProgressSchema>;
+export type TrainingSessionProgress = z.input<typeof trainingSessionProgressSchema>;
 
 /** Persistiertes Dokument (Lese-Schema). */
 export const trainingSessionDocSchema = trainingSessionInputSchema.extend({
