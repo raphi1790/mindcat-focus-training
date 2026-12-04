@@ -32,10 +32,14 @@ export default function SideExercise({ onComplete, onCancel, initialState, onLev
   const dirRef = useContinuousDirection({ enabled: inputEnabled });
 
   const handleTrialEnd = useCallback(
-    (success: boolean) => {
+    (hit: 'grass' | 'mud' | 'puddle', pos: Vec2) => {
       if (!gateRef.current.tryClose()) return;
+      const success = hit === 'grass';
       setFlash(success ? 'success' : 'error');
-      recordTrial({ result: success ? 'correct' : 'error' });
+      recordTrial(
+        { result: success ? 'correct' : 'error' },
+        { hit, x: Math.round(pos.x), y: Math.round(pos.y) },
+      );
     },
     [recordTrial],
   );
@@ -55,9 +59,11 @@ export default function SideExercise({ onComplete, onCancel, initialState, onLev
 
     const overlapsCat = (r: Rect) => circleRectOverlap(next, SIDE_CAT_RADIUS, r);
     if (layout.grass.some(overlapsCat)) {
-      handleTrialEnd(true);
-    } else if (layout.mud.some(overlapsCat) || layout.puddles.some(overlapsCat)) {
-      handleTrialEnd(false);
+      handleTrialEnd('grass', next);
+    } else if (layout.puddles.some(overlapsCat)) {
+      handleTrialEnd('puddle', next);
+    } else if (layout.mud.some(overlapsCat)) {
+      handleTrialEnd('mud', next);
     }
   }, inputEnabled);
 

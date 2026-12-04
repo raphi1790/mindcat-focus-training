@@ -46,12 +46,22 @@ export default function FarmerExercise({ seed, onComplete, onCancel, initialStat
   }, [state.level, state.totalTrials]);
 
   const endTrial = useCallback(
-    (result: TrialResultKind, satisfiesQualifier: boolean) => {
+    (result: TrialResultKind, satisfiesQualifier: boolean, responded: boolean, rtMs: number | null) => {
+      const activeTrial = trialRef.current;
+      const displayed = displayedKindRef.current;
       phaseRef.current = 'flash';
       phaseStartRef.current = null;
       setPhase('flash');
       setFlash(result === 'correct' ? 'success' : 'error');
-      recordTrial({ result, satisfiesQualifier });
+      recordTrial(
+        { result, satisfiesQualifier },
+        {
+          kind: activeTrial?.kind ?? null,
+          displayed,
+          responded,
+          rtMs,
+        },
+      );
     },
     [recordTrial],
   );
@@ -119,7 +129,7 @@ export default function FarmerExercise({ seed, onComplete, onCancel, initialStat
     const windowOrigin = activeTrial.kind === 'morph' ? (wolfOnsetRef.current as number) : phaseStartRef.current;
     if (ts - windowOrigin >= activeTrial.responseWindowMs && gateRef.current.tryClose()) {
       const isWolfVisible = displayedKindRef.current === 'wolf';
-      endTrial(isWolfVisible ? 'correct' : 'missed', isWolfVisible);
+      endTrial(isWolfVisible ? 'correct' : 'missed', isWolfVisible, false, null);
     }
   }, !state.done);
 
@@ -130,7 +140,12 @@ export default function FarmerExercise({ seed, onComplete, onCancel, initialStat
     if (phaseRef.current !== 'stimulus' || displayedKindRef.current === null) return;
     if (!gateRef.current.tryClose()) return;
     const isWolfVisible = displayedKindRef.current === 'wolf';
-    endTrial(isWolfVisible ? 'error' : 'correct', false);
+    const origin =
+      trialRef.current?.kind === 'morph' && isWolfVisible && wolfOnsetRef.current !== null
+        ? wolfOnsetRef.current
+        : phaseStartRef.current;
+    const rtMs = origin !== null ? Math.max(0, Math.round(now() - origin)) : null;
+    endTrial(isWolfVisible ? 'error' : 'correct', false, true, rtMs);
   }, [endTrial]);
 
   useConfirmInput(handleConfirm, { enabled: phase === 'stimulus' && !state.done });

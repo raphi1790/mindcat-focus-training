@@ -100,9 +100,17 @@ export default function DiscriminationExercise({
       if (!gateRef.current.tryClose()) return;
       const correct = index === trial.correctIndex;
       setFlash(correct ? 'success' : 'error');
-      recordTrial({ result: correct ? 'correct' : 'error' });
+      recordTrial(
+        { result: correct ? 'correct' : 'error' },
+        {
+          hasDelay,
+          candidates: trial.candidates.length,
+          selected: index,
+          correctIndex: trial.correctIndex,
+        },
+      );
     },
-    [trial, phase, flash, recordTrial],
+    [trial, phase, flash, hasDelay, recordTrial],
   );
 
   const selectedIndex = useArraySelectInput(trial?.candidates.length ?? 0, handleSelect, {

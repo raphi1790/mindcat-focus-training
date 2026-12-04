@@ -75,13 +75,24 @@ export default function NumberStroopExercise({ seed, onComplete, onCancel, initi
       if (!gateRef.current.tryClose()) return;
       const correct = choice === trial.correctSide;
       setFlash({ side: choice, kind: correct ? 'success' : 'error' });
-      recordTrial({
-        result: correct ? 'correct' : 'error',
-        // Apfel-Level (neutral) haben keine inkongruenten Trials — dort zählt
-        // jeder korrekte Trial. Ab den Ziffern-Leveln zählen nur inkongruente
-        // Trials zum c=3-Kriterium; kongruente bewegen den Streak nicht.
-        countsTowardStreak: trial.type !== 'congruent',
-      });
+      recordTrial(
+        {
+          result: correct ? 'correct' : 'error',
+          // Apfel-Level (neutral) haben keine inkongruenten Trials — dort zählt
+          // jeder korrekte Trial. Ab den Ziffern-Leveln zählen nur inkongruente
+          // Trials zum c=3-Kriterium; kongruente bewegen den Streak nicht.
+          countsTowardStreak: trial.type !== 'congruent',
+        },
+        {
+          congruency: trial.type,
+          leftCount: trial.left.count,
+          rightCount: trial.right.count,
+          leftSym: trial.left.symbol,
+          rightSym: trial.right.symbol,
+          choice,
+          correctSide: trial.correctSide,
+        },
+      );
     },
     [trial, flash, recordTrial],
   );

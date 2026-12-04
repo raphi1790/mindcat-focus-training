@@ -74,9 +74,17 @@ export default function AnticipationExercise({
     (caught: boolean) => {
       if (!gateRef.current.tryClose()) return;
       setFlash(caught ? 'success' : 'error');
-      recordTrial({ result: caught ? 'correct' : 'missed' });
+      recordTrial(
+        { result: caught ? 'correct' : 'missed' },
+        {
+          visible,
+          targetX: Math.round(trajectoryRef.current.target.x),
+          catX: Math.round(catXRef.current),
+          elapsedMs: Math.round(elapsedRef.current),
+        },
+      );
     },
-    [recordTrial],
+    [recordTrial, visible],
   );
 
   // Neuen Trial erst nach Ablauf des 500ms-Flashs aufsetzen, damit Level,

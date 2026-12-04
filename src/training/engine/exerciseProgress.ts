@@ -51,6 +51,8 @@ export interface ExerciseProgressState {
   perLevel: PerLevelStats[];
   done: boolean;
   durationMs?: number;
+  /** Kompakte Roh-Trial-Logs (über Checkpoints hinweg erhalten). */
+  rawEvents?: Record<string, unknown>[];
 }
 
 export function createExerciseProgress(initialLevel = 1): ExerciseProgressState {
@@ -62,9 +64,19 @@ export function createExerciseProgress(initialLevel = 1): ExerciseProgressState 
     correct: 0,
     errors: 0,
     missed: 0,
-    perLevel: [{ level: initialLevel, trials: 0, correct: 0, errors: 0 }],
+    perLevel: [{ level: initialLevel, trials: 0, correct: 0, errors: 0, missed: 0 }],
     done: false,
     durationMs: 0,
+  };
+}
+
+export function appendRawEvent(
+  state: ExerciseProgressState,
+  rawEvent: Record<string, unknown>,
+): ExerciseProgressState {
+  return {
+    ...state,
+    rawEvents: [...(state.rawEvents ?? []), rawEvent],
   };
 }
 
@@ -72,6 +84,7 @@ export function applyTrialOutcome(
   state: ExerciseProgressState,
   config: LevelConfig,
   outcome: TrialOutcome,
+  rawEvent?: Record<string, unknown>,
 ): ExerciseProgressState {
   if (state.done) return state;
 
@@ -93,10 +106,11 @@ export function applyTrialOutcome(
       qualifierSeenInStreak = qualifierSeenInStreak || satisfiesQualifier;
     }
   } else {
-    currentStats.errors += 1;
     if (outcome.result === 'missed') {
+      currentStats.missed = (currentStats.missed ?? 0) + 1;
       missed += 1;
     } else {
+      currentStats.errors += 1;
       errors += 1;
     }
     streak = 0;
@@ -109,11 +123,24 @@ export function applyTrialOutcome(
       level += 1;
       streak = 0;
       qualifierSeenInStreak = false;
-      perLevel.push({ level, trials: 0, correct: 0, errors: 0 });
+      perLevel.push({ level, trials: 0, correct: 0, errors: 0, missed: 0 });
     } else if (totalTrials >= config.minTrials) {
       done = true;
     }
   }
+
+  const rawEvents =
+    rawEvent !== undefined
+      ? [
+          ...(state.rawEvents ?? []),
+          {
+            trialIndex: state.totalTrials,
+            level: state.level,
+            result: outcome.result,
+            ...rawEvent,
+          },
+        ]
+      : state.rawEvents;
 
   return {
     level,
@@ -126,6 +153,7 @@ export function applyTrialOutcome(
     perLevel,
     done,
     durationMs: state.durationMs,
+    ...(rawEvents !== undefined ? { rawEvents } : {}),
   };
 }
 
@@ -135,17 +163,24 @@ export function finalizeExerciseResult(
   durationMs: number,
   rawEvents?: Record<string, unknown>[],
 ): ExerciseResult {
+  // Tatsächlich in diesem Durchlauf abgeschlossene Level (bei Einstieg auf
+  // Level 7 und Abschluss von Level 7 → 1 statt 7; bei regulärem Start ab
+  // Level 1 identisch zu `state.level`).
+  const levelsCompleted = state.done
+    ? Math.max(1, state.perLevel.length)
+    : Math.max(0, state.perLevel.length - 1);
+
   return {
     exerciseId,
-    levelsCompleted: state.level,
+    levelsCompleted,
     highestLevel: state.level,
     trials: state.totalTrials,
     correct: state.correct,
     errors: state.errors,
     missed: state.missed,
-    trialToAdvanceRate: state.level > 0 ? state.totalTrials / state.level : 0,
+    trialToAdvanceRate: levelsCompleted > 0 ? state.totalTrials / levelsCompleted : 0,
     durationMs,
     perLevel: state.perLevel,
-    rawEvents,
+    rawEvents: rawEvents ?? state.rawEvents,
   };
 }

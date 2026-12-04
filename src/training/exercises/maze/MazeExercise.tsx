@@ -50,8 +50,8 @@ export default function MazeExercise({
   const handleTrialEnd = useCallback(() => {
     if (!gateRef.current.tryClose()) return;
     setFlash('success');
-    recordTrial({ result: 'correct' });
-  }, [recordTrial]);
+    recordTrial({ result: 'correct' }, { type: 'trial', gridSize: layout.gridSize });
+  }, [recordTrial, layout.gridSize]);
 
   const inputEnabled = flash === null && !state.done;
   const dirRef = useContinuousDirection({ enabled: inputEnabled });

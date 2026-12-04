@@ -78,7 +78,16 @@ export default function NumberExercise({ seed, onComplete, onCancel, initialStat
       if (!gateRef.current.tryClose()) return;
       const correct = choice === trial.correctSide;
       setFlash({ side: choice, kind: correct ? 'success' : 'error' });
-      recordTrial({ result: correct ? 'correct' : 'error' });
+      recordTrial(
+        { result: correct ? 'correct' : 'error' },
+        {
+          target: trial.target,
+          left: trial.left.count,
+          right: trial.right.count,
+          choice,
+          correctSide: trial.correctSide,
+        },
+      );
     },
     [trial, flash, recordTrial],
   );

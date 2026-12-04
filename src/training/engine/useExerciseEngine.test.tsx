@@ -89,13 +89,18 @@ describe('useExerciseEngine — Resume & Checkpoint (AP6)', () => {
   it('akkumuliert durationMs aus initialState bei Übungsabschluss (onComplete)', () => {
     let completedResult: import('../../data/schema').ExerciseResult | undefined;
     // CONFIG: levels: 3, minTrials: 6, advanceStreak: 2
-    // Start at level 3, already having 4 trials and 40000ms duration
+    // Realistischer Checkpoint nach Abschluss von Level 1 & 2 (perLevel hat 3 Einträge)
     const resume = {
       ...createExerciseProgress(3),
       level: 3,
       totalTrials: 4,
       correct: 4,
       durationMs: 40000,
+      perLevel: [
+        { level: 1, trials: 2, correct: 2, errors: 0, missed: 0 },
+        { level: 2, trials: 2, correct: 2, errors: 0, missed: 0 },
+        { level: 3, trials: 0, correct: 0, errors: 0, missed: 0 },
+      ],
     };
     const { result } = renderHook(() =>
       useExerciseEngine(
@@ -115,8 +120,68 @@ describe('useExerciseEngine — Resume & Checkpoint (AP6)', () => {
     expect(result.current.state.done).toBe(true);
     expect(completedResult).toBeDefined();
     expect(completedResult!.levelsCompleted).toBe(3);
+    expect(completedResult!.highestLevel).toBe(3);
     expect(completedResult!.trials).toBe(6);
     expect(completedResult!.durationMs).toBeGreaterThanOrEqual(40000);
+  });
+
+  it('protokolliert rawEvents standardmäßig für jeden Trial und erhält sie über Checkpoint-Resume hinweg', () => {
+    let checkpointState: import('./exerciseProgress').ExerciseProgressState | undefined;
+    let completedResult: import('../../data/schema').ExerciseResult | undefined;
+
+    // Durchlauf 1: 2 Trials + 1 Hilfs-Event → Level-Up-Checkpoint sichern
+    const first = renderHook(() =>
+      useExerciseEngine('side', CONFIG, () => {}, {
+        onLevelUp: (s) => {
+          checkpointState = s;
+        },
+      }),
+    );
+
+    act(() => first.result.current.logEvent({ type: 'wallBump', level: 1 }));
+    act(() => first.result.current.recordTrial({ result: 'correct' }, { hit: 'grass' }));
+    act(() => first.result.current.recordTrial({ result: 'correct' }, { hit: 'grass' }));
+
+    expect(checkpointState).toBeDefined();
+    expect(checkpointState!.level).toBe(2);
+    expect(checkpointState!.rawEvents).toHaveLength(3);
+    expect(checkpointState!.rawEvents?.[0]).toEqual({ type: 'wallBump', level: 1 });
+    expect(checkpointState!.rawEvents?.[1]).toMatchObject({
+      trialIndex: 0,
+      level: 1,
+      result: 'correct',
+      hit: 'grass',
+    });
+
+    first.unmount();
+
+    // Durchlauf 2: Reload / Resume ab Checkpoint bis Abschluss
+    const second = renderHook(() =>
+      useExerciseEngine(
+        'side',
+        CONFIG,
+        (res) => {
+          completedResult = res;
+        },
+        { initialState: checkpointState },
+      ),
+    );
+
+    act(() => second.result.current.recordTrial({ result: 'correct' }, { hit: 'grass' }));
+    act(() => second.result.current.recordTrial({ result: 'correct' }, { hit: 'grass' }));
+    act(() => second.result.current.recordTrial({ result: 'correct' }, { hit: 'grass' }));
+    act(() => second.result.current.recordTrial({ result: 'correct' }, { hit: 'grass' }));
+
+    expect(completedResult).toBeDefined();
+    // 1 wallBump + 2 Pre-Reload-Trials + 4 Post-Reload-Trials = 7 Events vollständig erhalten!
+    expect(completedResult!.rawEvents).toHaveLength(7);
+    expect(completedResult!.rawEvents?.[0]).toEqual({ type: 'wallBump', level: 1 });
+    expect(completedResult!.rawEvents?.[6]).toMatchObject({
+      trialIndex: 5,
+      level: 3,
+      result: 'correct',
+      hit: 'grass',
+    });
   });
 
   it('Level-Resume auf Level > 1 startet auf dem gespeicherten Level und fällt nicht auf 1 zurück', () => {

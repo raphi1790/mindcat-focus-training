@@ -53,9 +53,15 @@ export default function ChaseExercise({ seed, onComplete, onCancel, initialState
     (caught: boolean) => {
       if (!gateRef.current.tryClose()) return;
       setFlash(caught ? 'success' : 'error');
-      recordTrial({ result: caught ? 'correct' : 'missed' });
+      recordTrial(
+        { result: caught ? 'correct' : 'missed' },
+        {
+          remainingMs: Math.round(remainingRef.current),
+          limitMs: timeLimitForLevel(state.level),
+        },
+      );
     },
-    [recordTrial],
+    [recordTrial, state.level],
   );
 
   // Neuer Trial: deterministische Schirm-Startposition, Richtungsvektor und Zeitlimit setzen.

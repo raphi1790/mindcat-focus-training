@@ -1,4 +1,10 @@
-export { createChild, listChildren, setChildArchived, updateChild } from './childrenRepo';
+export {
+  createChild,
+  listChildren,
+  setChildArchived,
+  updateChild,
+  type ChildUpdateInput,
+} from './childrenRepo';
 export { addAssessment, listAssessments } from './assessmentsRepo';
 export {
   completeTrainingSession,

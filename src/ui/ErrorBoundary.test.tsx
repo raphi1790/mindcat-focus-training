@@ -61,4 +61,17 @@ describe("ErrorBoundary", () => {
     fireEvent.keyDown(window, { key: " " });
     expect(onReset).toHaveBeenCalledTimes(2);
   });
+
+  it("formuliert bei hasCheckpoints={false} (z. B. Child ANT) ehrlich ohne falsche Speicher-Garantie", () => {
+    const onReset = vi.fn();
+    render(
+      <ErrorBoundary onReset={onReset} hasCheckpoints={false}>
+        <ProblemChild shouldThrow={true} />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.getByText("Hoppla…")).toBeDefined();
+    expect(screen.queryByText(/dein Fortschritt ist gespeichert/i)).toBeNull();
+    expect(screen.getByText(/konnten leider nicht zwischengespeichert werden/i)).toBeDefined();
+  });
 });

@@ -28,10 +28,13 @@ const sampleExerciseResult: ExerciseResult = {
 
 describe("TrainingSessionRunner — Eingabebestätigung (useConfirmInput)", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
     vi.spyOn(soundManager, "play").mockImplementation(() => {});
   });
 
   afterEach(() => {
+    localStorage.clear();
     cleanup();
     vi.restoreAllMocks();
   });
@@ -161,5 +164,64 @@ describe("TrainingSessionRunner — Eingabebestätigung (useConfirmInput)", () =
 
     fireEvent.keyDown(window, { key: "Enter" });
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("SessionSaveError: bietet JSON-Notfall-Download, lokalen Puffer und Ausstieg mit Bestätigung", async () => {
+    const onFinished = vi.fn();
+    const onCancel = vi.fn();
+    const createObjectURLSpy = vi.fn(() => "blob:training-mock");
+    const revokeObjectURLSpy = vi.fn();
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: createObjectURLSpy,
+      revokeObjectURL: revokeObjectURLSpy,
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    const existingSession: TrainingSession = {
+      id: "sess-1",
+      sessionDay: 2,
+      ageGroupAtTest: 4,
+      status: "in-progress",
+      rngSeed: "seed-2",
+      exercises: [sampleExerciseResult],
+      timestamp: new Date(),
+    };
+
+    vi.mocked(firestore.findInProgressSession).mockResolvedValue(existingSession);
+    vi.mocked(firestore.completeTrainingSession).mockRejectedValueOnce(new Error("Offline"));
+
+    render(
+      <TrainingSessionRunner
+        uid="u1"
+        childId="c1"
+        ageGroup={4}
+        sessionDay={2}
+        exerciseIds={["side"]}
+        onFinished={onFinished}
+        onCancel={onCancel}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Speichern fehlgeschlagen")).toBeDefined();
+    expect(localStorage.getItem("mindcat:pending-training:u1:c1:day2")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Notfall-Backup als JSON herunterladen/i }));
+    expect(createObjectURLSpy).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURLSpy).toHaveBeenCalledWith("blob:training-mock");
+
+    fireEvent.click(screen.getByRole("button", { name: /Abbrechen \/ Zurück zum Dashboard/i }));
+    expect(onCancel).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Ja, zurück zum Dashboard/i }));
+    });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    vi.unstubAllGlobals();
   });
 });

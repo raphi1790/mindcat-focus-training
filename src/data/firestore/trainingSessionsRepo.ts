@@ -24,7 +24,7 @@ import {
   type TrainingSessionInput,
   type TrainingSessionProgress,
 } from '../schema';
-import { assessmentsCollection, trainingSessionDoc, trainingSessionsCollection } from './paths';
+import { trainingSessionDoc, trainingSessionsCollection } from './paths';
 import { stripUndefinedDeep } from './serialize';
 
 /**
@@ -152,10 +152,6 @@ export async function startStandaloneSession(
         ...createExerciseProgress(level),
         level,
       },
-      exerciseState: {
-        ...createExerciseProgress(level),
-        level,
-      },
     }),
   );
   const ref = await addDoc(trainingSessionsCollection(db, uid, childId), {
@@ -221,20 +217,11 @@ export async function findInProgressStandaloneSession(
 
 /**
  * Löscht alle Trainingssitzungen eines Kindes für einen Spielstand-Reset (Issue #15).
- * Optional können auch gespeicherte Assessments gelöscht werden.
+ * Assessments bleiben laut firestore.rules (`allow delete: if false`) grundsätzlich
+ * unveränderlich und werden niemals gelöscht.
  */
-export async function resetChildProgress(
-  uid: string,
-  childId: string,
-  options?: { resetAssessments?: boolean },
-): Promise<void> {
+export async function resetChildProgress(uid: string, childId: string): Promise<void> {
   const sessionsSnapshot = await getDocs(trainingSessionsCollection(db, uid, childId));
   const sessionDeletions = sessionsSnapshot.docs.map((d) => deleteDoc(d.ref));
   await Promise.all(sessionDeletions);
-
-  if (options?.resetAssessments) {
-    const assessmentsSnapshot = await getDocs(assessmentsCollection(db, uid, childId));
-    const assessmentDeletions = assessmentsSnapshot.docs.map((d) => deleteDoc(d.ref));
-    await Promise.all(assessmentDeletions);
-  }
 }
