@@ -226,7 +226,8 @@ describe('ChildDashboard', () => {
     expect(screen.getByText('Abgeschlossene Übungen')).toBeDefined();
   });
 
-  it('öffnet die Bestätigungs-Modal beim Klick auf Spielstand zurücksetzen und bricht ab', () => {
+  it('öffnet die Bestätigungs-Modal im Freien Modus beim Klick auf Spielstand zurücksetzen und bricht ab', () => {
+    const freeChild: Child = { ...mockChild, studyGroup: undefined };
     vi.spyOn(useChildDashboardDataModule, 'useChildDashboardData').mockReturnValue({
       loading: false,
       error: null,
@@ -246,7 +247,7 @@ describe('ChildDashboard', () => {
       reload: vi.fn(),
     });
 
-    render(<ChildDashboard uid="u1" child={mockChild} />);
+    render(<ChildDashboard uid="u1" child={freeChild} />);
 
     const openResetBtn = screen.getByRole('button', { name: /Spielstand zurücksetzen/i });
     expect(openResetBtn).toBeDefined();
@@ -266,9 +267,74 @@ describe('ChildDashboard', () => {
     expect(firestoreModule.resetChildProgress).not.toHaveBeenCalled();
   });
 
-  it('führt den Spielstand-Reset nach Bestätigung aus und aktualisiert die Ansicht', async () => {
+  it('führt den Spielstand-Reset im Freien Modus nach Bestätigung aus und warnt bei vorhandenem Post-ANT', async () => {
+    const freeChild: Child = { ...mockChild, studyGroup: undefined };
     const mockReload = vi.fn().mockResolvedValue(undefined);
     const mockOnReset = vi.fn();
+    vi.spyOn(useChildDashboardDataModule, 'useChildDashboardData').mockReturnValue({
+      loading: false,
+      error: null,
+      assessments: [
+        {
+          id: 'post-1',
+          phase: 'post',
+          ageGroupAtTest: 6,
+          rngSeed: 'seed-post',
+          timestamp: new Date('2026-01-10'),
+          config: {
+            practiceTrials: 24,
+            testBlocks: 3,
+            trialsPerBlock: 48,
+            timings: {
+              fixationMinMs: 400,
+              fixationMaxMs: 1600,
+              cueMs: 150,
+              postCueFixationMs: 450,
+              targetMaxMs: 1700,
+            },
+          },
+          scores: {
+            overallRT: 950,
+            conflictRT: 60,
+            alertingRT: 40,
+            orientingRT: 25,
+            overallErrorRate: 2.0,
+            accuracyByCondition: {},
+          },
+          quality: { excluded: false, validTrialCount: 141 },
+          rawTrials: [],
+        },
+      ],
+      sessions: [sampleSession],
+      effectSummary: null,
+      trainingSummary: {
+        days: [],
+        totalExercisesCompleted: 0,
+        totalDaysCompleted: 0,
+        avgTrialToAdvanceRate: null,
+        overallErrorRate: 0,
+        byExercise: [],
+      },
+      histogram: null,
+      histogramSource: null,
+      reload: mockReload,
+    });
+
+    render(<ChildDashboard uid="u1" child={freeChild} onReset={mockOnReset} />);
+
+    // Warnhinweis wegen bereits vorhandenem Post-ANT
+    expect(screen.getByText(/liegt bereits ein gültiger Abschlusstest \(Post-ANT\) vor/i)).toBeDefined();
+
+    const openResetBtn = screen.getByRole('button', { name: /Spielstand zurücksetzen/i });
+    fireEvent.click(openResetBtn);
+
+    const confirmBtn = screen.getByRole('button', { name: /Ja, Spielstand zurücksetzen/i });
+    fireEvent.click(confirmBtn);
+
+    expect(firestoreModule.resetChildProgress).toHaveBeenCalledWith('u1', 'c1');
+  });
+
+  it('sperrt Spielstand zurücksetzen im Studien-Modus (trained und control)', () => {
     vi.spyOn(useChildDashboardDataModule, 'useChildDashboardData').mockReturnValue({
       loading: false,
       error: null,
@@ -285,18 +351,20 @@ describe('ChildDashboard', () => {
       },
       histogram: null,
       histogramSource: null,
-      reload: mockReload,
+      reload: vi.fn(),
     });
 
-    render(<ChildDashboard uid="u1" child={mockChild} onReset={mockOnReset} />);
-
-    const openResetBtn = screen.getByRole('button', { name: /Spielstand zurücksetzen/i });
-    fireEvent.click(openResetBtn);
-
-    const confirmBtn = screen.getByRole('button', { name: /Ja, Spielstand zurücksetzen/i });
-    fireEvent.click(confirmBtn);
-
-    expect(firestoreModule.resetChildProgress).toHaveBeenCalledWith('u1', 'c1');
+    for (const studyGroup of ['trained', 'control'] as const) {
+      render(<ChildDashboard uid="u1" child={{ ...mockChild, studyGroup }} />);
+      const resetBtn = screen.getByRole('button', {
+        name: /Spielstand zurücksetzen/i,
+      }) as HTMLButtonElement;
+      expect(resetBtn.disabled).toBe(true);
+      expect(
+        screen.getByText(/Spielstand zurücksetzen \(im Studien-Modus gesperrt\)/i),
+      ).toBeDefined();
+      cleanup();
+    }
   });
 
   it('zeigt Ausschlusshinweis mit korrekter Prozentzahl (ohne Faktor 100 Multiplikation)', () => {

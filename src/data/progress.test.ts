@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { computeChildProgress } from './progress';
+import { computeChildProgress, isStudyMode } from './progress';
 
 const ok = { excluded: false };
 const excluded = { excluded: true };
+const allFiveDays = [
+  { sessionDay: 1 },
+  { sessionDay: 2 },
+  { sessionDay: 3 },
+  { sessionDay: 4 },
+  { sessionDay: 5 },
+];
 
 describe('computeChildProgress', () => {
   it('neues Kind → Baseline steht an', () => {
@@ -13,6 +20,7 @@ describe('computeChildProgress', () => {
       nextSessionDay: 1,
       postDone: false,
       nextStep: 'baseline',
+      blockedUntilNextCalendarDay: false,
     });
   });
 
@@ -28,13 +36,30 @@ describe('computeChildProgress', () => {
     expect(p.nextSessionDay).toBe(1);
   });
 
-  it('mitten im Training → nächster Tag = höchster Tag + 1', () => {
+  it('mitten im Training → zählt distinkte Tage und wählt nächsten fehlenden Tag', () => {
     const p = computeChildProgress(
       [{ phase: 'baseline', quality: ok }],
       [{ sessionDay: 1 }, { sessionDay: 2 }, { sessionDay: 3 }],
     );
     expect(p.completedDays).toBe(3);
     expect(p.nextSessionDay).toBe(4);
+    expect(p.nextStep).toBe('training');
+  });
+
+  it('zählt Tage lückenlos: nur Tag 5 (ohne 1–4) zählt als 1 Tag, nicht als fertiges Training', () => {
+    const p = computeChildProgress([{ phase: 'baseline', quality: ok }], [{ sessionDay: 5 }]);
+    expect(p.completedDays).toBe(1);
+    expect(p.nextSessionDay).toBe(1);
+    expect(p.nextStep).toBe('training');
+  });
+
+  it('zählt doppelte Einträge für denselben Tag nur einmal', () => {
+    const p = computeChildProgress(
+      [{ phase: 'baseline', quality: ok }],
+      [{ sessionDay: 1 }, { sessionDay: 1 }, { sessionDay: 3 }],
+    );
+    expect(p.completedDays).toBe(2);
+    expect(p.nextSessionDay).toBe(2);
     expect(p.nextStep).toBe('training');
   });
 
@@ -46,17 +71,15 @@ describe('computeChildProgress', () => {
         { sessionDay: 2, status: 'in-progress' },
       ],
     );
-    // Tag 2 läuft noch → höchster abgeschlossener Tag ist 1, nächster Tag 2.
+    // Tag 2 läuft noch → abgeschlossene Tage = 1, nächster Tag = 2.
     expect(p.completedDays).toBe(1);
     expect(p.nextSessionDay).toBe(2);
     expect(p.nextStep).toBe('training');
   });
 
-  it('Training fertig (Tag 5) → Post-Test steht an', () => {
-    const p = computeChildProgress(
-      [{ phase: 'baseline', quality: ok }],
-      [{ sessionDay: 5 }],
-    );
+  it('Training fertig (alle 5 Tage 1–5) → Post-Test steht an', () => {
+    const p = computeChildProgress([{ phase: 'baseline', quality: ok }], allFiveDays);
+    expect(p.completedDays).toBe(5);
     expect(p.nextStep).toBe('post');
     expect(p.nextSessionDay).toBe(5);
   });
@@ -67,7 +90,7 @@ describe('computeChildProgress', () => {
         { phase: 'baseline', quality: ok },
         { phase: 'interim', quality: ok },
       ],
-      [{ sessionDay: 5 }],
+      allFiveDays,
     );
     expect(p.nextStep).toBe('post');
   });
@@ -78,7 +101,7 @@ describe('computeChildProgress', () => {
         { phase: 'baseline', quality: ok },
         { phase: 'post', quality: excluded },
       ],
-      [{ sessionDay: 5 }],
+      allFiveDays,
     );
     expect(p.postDone).toBe(false);
     expect(p.nextStep).toBe('post');
@@ -90,7 +113,7 @@ describe('computeChildProgress', () => {
         { phase: 'baseline', quality: ok },
         { phase: 'post', quality: ok },
       ],
-      [{ sessionDay: 1 }, { sessionDay: 2 }, { sessionDay: 3 }, { sessionDay: 4 }, { sessionDay: 5 }],
+      allFiveDays,
     );
     expect(p).toEqual({
       baselineDone: true,
@@ -98,6 +121,7 @@ describe('computeChildProgress', () => {
       nextSessionDay: 5,
       postDone: true,
       nextStep: 'done',
+      blockedUntilNextCalendarDay: false,
     });
   });
 
@@ -119,5 +143,96 @@ describe('computeChildProgress', () => {
     expect(p.completedDays).toBe(1);
     expect(p.nextSessionDay).toBe(2);
     expect(p.nextStep).toBe('training');
+  });
+});
+
+describe('computeChildProgress — Dual-Modus (Issue #71)', () => {
+  it('erkennt Studien-Modus vs. Freien Modus über isStudyMode', () => {
+    expect(isStudyMode('trained')).toBe(true);
+    expect(isStudyMode('control')).toBe(true);
+    expect(isStudyMode(undefined)).toBe(false);
+  });
+
+  it('Kalendertag-Sperre im Studien-Modus (trained): blockiert zweiten Trainingstag am selben lokalen Kalendertag', () => {
+    const sameDayMorning = new Date(2026, 6, 20, 10, 0, 0);
+    const sameDayAfternoon = new Date(2026, 6, 20, 16, 30, 0);
+    const nextDayMorning = new Date(2026, 6, 21, 8, 0, 0);
+
+    const sessions = [
+      { sessionDay: 1, mode: 'training' as const, status: 'completed' as const, completedAt: sameDayMorning },
+    ];
+
+    const blocked = computeChildProgress([{ phase: 'baseline', quality: ok }], sessions, {
+      studyGroup: 'trained',
+      now: sameDayAfternoon,
+    });
+    expect(blocked.nextStep).toBe('training');
+    expect(blocked.nextSessionDay).toBe(2);
+    expect(blocked.blockedUntilNextCalendarDay).toBe(true);
+
+    const unlocked = computeChildProgress([{ phase: 'baseline', quality: ok }], sessions, {
+      studyGroup: 'trained',
+      now: nextDayMorning,
+    });
+    expect(unlocked.nextStep).toBe('training');
+    expect(unlocked.nextSessionDay).toBe(2);
+    expect(unlocked.blockedUntilNextCalendarDay).toBe(false);
+  });
+
+  it('Kalendertag-Sperre nutzt timestamp als Fallback wenn completedAt fehlt und ignoriert in-progress Sitzungen', () => {
+    const today = new Date(2026, 6, 20, 14, 0, 0);
+    const yesterday = new Date(2026, 6, 19, 14, 0, 0);
+
+    const fallbackBlocked = computeChildProgress(
+      [{ phase: 'baseline', quality: ok }],
+      [{ sessionDay: 1, status: 'completed', timestamp: today }],
+      { studyGroup: 'trained', now: today },
+    );
+    expect(fallbackBlocked.blockedUntilNextCalendarDay).toBe(true);
+
+    // Eine heute begonnene in-progress Sitzung darf Fortsetzen nicht blockieren:
+    const resumable = computeChildProgress(
+      [{ phase: 'baseline', quality: ok }],
+      [
+        { sessionDay: 1, status: 'completed', completedAt: yesterday },
+        { sessionDay: 2, status: 'in-progress', timestamp: today },
+      ],
+      { studyGroup: 'trained', now: today },
+    );
+    expect(resumable.nextSessionDay).toBe(2);
+    expect(resumable.blockedUntilNextCalendarDay).toBe(false);
+  });
+
+  it('Freier Modus (studyGroup undefined): keine Kalendertag-Sperre am selben Tag', () => {
+    const today = new Date(2026, 6, 20, 14, 0, 0);
+    const p = computeChildProgress(
+      [{ phase: 'baseline', quality: ok }],
+      [{ sessionDay: 1, status: 'completed', completedAt: today }],
+      { studyGroup: undefined, now: today },
+    );
+    expect(p.nextStep).toBe('training');
+    expect(p.nextSessionDay).toBe(2);
+    expect(p.blockedUntilNextCalendarDay).toBe(false);
+  });
+
+  it('Kontrollgruppe (studyGroup control): Ablauf ist Baseline → Post → Done (nie Trainingstage)', () => {
+    const beforeBaseline = computeChildProgress([], [], { studyGroup: 'control' });
+    expect(beforeBaseline.nextStep).toBe('baseline');
+
+    const afterBaseline = computeChildProgress([{ phase: 'baseline', quality: ok }], [], {
+      studyGroup: 'control',
+    });
+    expect(afterBaseline.nextStep).toBe('post');
+    expect(afterBaseline.blockedUntilNextCalendarDay).toBe(false);
+
+    const afterPost = computeChildProgress(
+      [
+        { phase: 'baseline', quality: ok },
+        { phase: 'post', quality: ok },
+      ],
+      [],
+      { studyGroup: 'control' },
+    );
+    expect(afterPost.nextStep).toBe('done');
   });
 });

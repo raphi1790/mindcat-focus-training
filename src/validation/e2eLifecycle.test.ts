@@ -479,10 +479,11 @@ describe('E2E Lifecycle — Standalone-Übungen & Fortschrittsisolation', () => 
     expect(progressBefore.completedDays).toBe(0);
     expect(progressBefore.nextSessionDay).toBe(1);
 
-    // Standalone-Übung durchführen (z.B. Maze außerhalb des Protokolls)
+    // Standalone-Übung durchführen (z.B. Maze außerhalb des Protokolls: mode='standalone', sessionDay=0)
     const mazeConfig = EXERCISE_CONFIGS['maze'];
     const standaloneSessionId = await startTrainingSessionDoc(db, ALICE, childId, {
-      sessionDay: 1,
+      sessionDay: 0,
+      mode: 'standalone',
       ageGroupAtTest: 6,
       rngSeed: 'standalone-maze-seed',
       exercises: [],
@@ -523,16 +524,19 @@ describe('E2E Lifecycle — Standalone-Übungen & Fortschrittsisolation', () => 
 
     await completeTrainingSessionDoc(db, ALICE, childId, standaloneSessionId, [standaloneResult]);
 
-    // Das Dokument existiert in Firestore und ist schema-gültig
+    // Das Dokument existiert in Firestore und ist schema-gültig als Standalone gespeichert
     const sessions = await listTrainingSessionsDocs(db, ALICE, childId);
     expect(sessions).toHaveLength(1);
+    expect(sessions[0]!.mode).toBe('standalone');
+    expect(sessions[0]!.sessionDay).toBe(0);
     expect(sessions[0]!.exercises[0]!.exerciseId).toBe('maze');
     expect(sessions[0]!.status).toBe('completed');
 
-    // Das Protokoll zählt Tag 1 als absolviert
+    // Das 5-Tage-Protokoll bleibt vollständig isoliert (completedDays === 0)
     const progressAfter = await getChildProgressDb(db, ALICE, childId);
-    expect(progressAfter.completedDays).toBe(1);
-    expect(progressAfter.nextSessionDay).toBe(2);
+    expect(progressAfter.completedDays).toBe(0);
+    expect(progressAfter.nextSessionDay).toBe(1);
+    expect(progressAfter.nextStep).toBe('training');
   });
 });
 

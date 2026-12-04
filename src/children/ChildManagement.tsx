@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useChildContext } from './ChildContext';
+import { useChildrenProgress } from './useChildrenProgress';
 import ChildForm from './ChildForm';
 import type { Child, ChildInput } from '../data/schema';
 
@@ -11,15 +12,19 @@ import type { Child, ChildInput } from '../data/schema';
 
 const AGE_LABEL: Record<number, string> = { 4: '4 Jahre', 6: '6 Jahre' };
 const SEX_LABEL: Record<string, string> = { m: 'männlich', f: 'weiblich', x: 'divers' };
-const STUDY_GROUP_LABEL: Record<string, string> = { trained: 'Trainiert', control: 'Kontrolle' };
+const STUDY_GROUP_LABEL: Record<string, string> = {
+  trained: 'Studie — Trainingsgruppe',
+  control: 'Studie — Kontrollgruppe',
+};
 
 interface ChildManagementProps {
+  uid: string;
   onBack: () => void;
 }
 
 type Panel = { mode: 'closed' } | { mode: 'create' } | { mode: 'edit'; child: Child };
 
-export default function ChildManagement({ onBack }: ChildManagementProps) {
+export default function ChildManagement({ uid, onBack }: ChildManagementProps) {
   const {
     children,
     loading,
@@ -32,6 +37,13 @@ export default function ChildManagement({ onBack }: ChildManagementProps) {
     setIncludeArchived,
   } = useChildContext();
   const [panel, setPanel] = useState<Panel>({ mode: 'closed' });
+
+  const childIds = useMemo(() => children.map((c) => c.id), [children]);
+  const studyGroups = useMemo(
+    () => Object.fromEntries(children.map((c) => [c.id, c.studyGroup])),
+    [children],
+  );
+  const { progress } = useChildrenProgress(uid, childIds, studyGroups);
 
   const handleCreate = async (input: ChildInput) => {
     await addChild(input);
@@ -99,6 +111,7 @@ export default function ChildManagement({ onBack }: ChildManagementProps) {
             </h2>
             <ChildForm
               initial={panel.child}
+              hasBaseline={progress[panel.child.id]?.baselineDone ?? false}
               submitLabel="Änderungen speichern"
               onSubmit={handleEdit}
               onCancel={() => setPanel({ mode: 'closed' })}
@@ -137,7 +150,9 @@ export default function ChildManagement({ onBack }: ChildManagementProps) {
                   <div className="text-sm text-slate-500 mt-0.5 flex gap-2 flex-wrap">
                     <span>{AGE_LABEL[child.ageGroup]}</span>
                     {child.sex && <span>· {SEX_LABEL[child.sex]}</span>}
-                    {child.studyGroup && <span>· {STUDY_GROUP_LABEL[child.studyGroup]}</span>}
+                    <span>
+                      · {child.studyGroup ? STUDY_GROUP_LABEL[child.studyGroup] : 'Freies Training'}
+                    </span>
                   </div>
                 </div>
                 <div className="flex gap-2 shrink-0">

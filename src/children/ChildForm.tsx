@@ -9,6 +9,12 @@ import { childInputSchema, type AgeGroup, type ChildInput } from '../data/schema
 
 interface ChildFormProps {
   initial?: Partial<ChildInput>;
+  /**
+   * True, sobald für das Kind bereits ein gültiges Baseline-Assessment vorliegt.
+   * Sperrt `ageGroup` und `studyGroup`, um die wissenschaftliche Studienzuordnung
+   * im Nachhinein nicht zu verfälschen.
+   */
+  hasBaseline?: boolean;
   submitLabel: string;
   onSubmit: (input: ChildInput) => Promise<void>;
   onCancel: () => void;
@@ -17,7 +23,13 @@ interface ChildFormProps {
 type SexOption = '' | 'm' | 'f' | 'x';
 type StudyGroupOption = '' | 'trained' | 'control';
 
-export default function ChildForm({ initial, submitLabel, onSubmit, onCancel }: ChildFormProps) {
+export default function ChildForm({
+  initial,
+  hasBaseline = false,
+  submitLabel,
+  onSubmit,
+  onCancel,
+}: ChildFormProps) {
   const [displayName, setDisplayName] = useState(initial?.displayName ?? '');
   const [ageGroup, setAgeGroup] = useState<AgeGroup | ''>(initial?.ageGroup ?? '');
   const [sex, setSex] = useState<SexOption>(initial?.sex ?? '');
@@ -25,15 +37,20 @@ export default function ChildForm({ initial, submitLabel, onSubmit, onCancel }: 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const effectiveAgeGroup = hasBaseline && initial?.ageGroup ? initial.ageGroup : ageGroup;
+  const effectiveStudyGroup: StudyGroupOption = hasBaseline
+    ? (initial?.studyGroup ?? '')
+    : studyGroup;
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
 
     const candidate = {
       displayName,
-      ageGroup: ageGroup === '' ? undefined : ageGroup,
+      ageGroup: effectiveAgeGroup === '' ? undefined : effectiveAgeGroup,
       sex: sex === '' ? undefined : sex,
-      studyGroup: studyGroup === '' ? undefined : studyGroup,
+      studyGroup: effectiveStudyGroup === '' ? undefined : effectiveStudyGroup,
     };
 
     const result = childInputSchema.safeParse(candidate);
@@ -45,11 +62,11 @@ export default function ChildForm({ initial, submitLabel, onSubmit, onCancel }: 
     setSubmitting(true);
     try {
       // Explizite Keys für optionale Felder beibehalten, damit `updateChild`
-      // zurückgesetzte Auswahlwerte ("Keine Angabe") per Firestore `deleteField()` löscht.
+      // zurückgesetzte Auswahlwerte ("Freies Training") per Firestore `deleteField()` löscht.
       await onSubmit({
         ...result.data,
         sex: sex === '' ? undefined : result.data.sex,
-        studyGroup: studyGroup === '' ? undefined : result.data.studyGroup,
+        studyGroup: effectiveStudyGroup === '' ? undefined : result.data.studyGroup,
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.');
@@ -91,8 +108,10 @@ export default function ChildForm({ initial, submitLabel, onSubmit, onCancel }: 
           {([4, 6] as const).map((age) => (
             <label
               key={age}
-              className={`flex-1 text-center px-4 py-2 rounded-lg border cursor-pointer font-medium ${
-                ageGroup === age
+              className={`flex-1 text-center px-4 py-2 rounded-lg border font-medium ${
+                hasBaseline ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+              } ${
+                effectiveAgeGroup === age
                   ? 'bg-purple-600 text-white border-purple-600'
                   : 'bg-white text-slate-700 border-slate-300 hover:border-purple-300'
               }`}
@@ -101,7 +120,8 @@ export default function ChildForm({ initial, submitLabel, onSubmit, onCancel }: 
                 type="radio"
                 name="ageGroup"
                 value={age}
-                checked={ageGroup === age}
+                checked={effectiveAgeGroup === age}
+                disabled={hasBaseline}
                 onChange={() => setAgeGroup(age)}
                 className="sr-only"
               />
@@ -111,7 +131,7 @@ export default function ChildForm({ initial, submitLabel, onSubmit, onCancel }: 
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-semibold text-slate-700 mb-1" htmlFor="sex">
             Geschlecht (optional)
@@ -131,20 +151,31 @@ export default function ChildForm({ initial, submitLabel, onSubmit, onCancel }: 
 
         <div>
           <label className="block text-sm font-semibold text-slate-700 mb-1" htmlFor="studyGroup">
-            Studiengruppe (optional)
+            Modus / Studiengruppe
           </label>
           <select
             id="studyGroup"
-            value={studyGroup}
+            value={effectiveStudyGroup}
+            disabled={hasBaseline}
             onChange={(e) => setStudyGroup(e.target.value as StudyGroupOption)}
-            className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-purple-400"
+            className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-purple-400 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
           >
-            <option value="">Keine Angabe</option>
-            <option value="trained">Trainiert</option>
-            <option value="control">Kontrolle</option>
+            <option value="">Freies Training (kein Studienprotokoll)</option>
+            <option value="trained">Studie — Trainingsgruppe</option>
+            <option value="control">Studie — Kontrollgruppe</option>
           </select>
         </div>
       </div>
+
+      {hasBaseline && (
+        <p
+          role="note"
+          className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
+        >
+          Altersgruppe und Studiengruppe sind nach abgeschlossenem Eingangstest (Baseline) gesperrt,
+          um die wissenschaftliche Zuordnung nicht zu verfälschen.
+        </p>
+      )}
 
       <div className="flex gap-3 pt-2">
         <button

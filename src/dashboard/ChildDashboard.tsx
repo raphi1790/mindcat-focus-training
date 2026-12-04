@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { resetChildProgress } from '../data/firestore';
+import { isStudyMode } from '../data/progress';
 import type { Child } from '../data/schema';
 import EffectComparisonChart from './charts/EffectComparisonChart';
 import ExerciseLevelGrid from './charts/ExerciseLevelGrid';
@@ -87,6 +88,8 @@ export default function ChildDashboard({ uid, child, onReset }: ChildDashboardPr
   };
 
   const excludedAssessments = assessments.filter((a) => a.quality.excluded);
+  const studyMode = isStudyMode(child.studyGroup);
+  const hasPostAssessment = assessments.some((a) => a.phase === 'post' && !a.quality.excluded);
 
   return (
     <div className="space-y-6">
@@ -186,29 +189,102 @@ export default function ChildDashboard({ uid, child, onReset }: ChildDashboardPr
         </div>
       </Section>
 
+      <ResetProgressSection
+        child={child}
+        studyMode={studyMode}
+        hasPostAssessment={hasPostAssessment}
+        showModal={showResetModal}
+        resetting={resetting}
+        resetError={resetError}
+        onOpenModal={() => {
+          setResetError(null);
+          setShowResetModal(true);
+        }}
+        onCloseModal={() => setShowResetModal(false)}
+        onConfirmReset={() => void handleConfirmReset()}
+      />
+    </div>
+  );
+}
+
+interface ResetProgressSectionProps {
+  child: Child;
+  studyMode: boolean;
+  hasPostAssessment: boolean;
+  showModal: boolean;
+  resetting: boolean;
+  resetError: string | null;
+  onOpenModal: () => void;
+  onCloseModal: () => void;
+  onConfirmReset: () => void;
+}
+
+function ResetProgressSection({
+  child,
+  studyMode,
+  hasPostAssessment,
+  showModal,
+  resetting,
+  resetError,
+  onOpenModal,
+  onCloseModal,
+  onConfirmReset,
+}: ResetProgressSectionProps) {
+  return (
+    <>
       <Section title="Verwaltung & Spielstand">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-red-50/50 border border-red-100">
-          <div>
-            <h4 className="text-sm font-bold text-red-900">Spielstand zurücksetzen</h4>
-            <p className="text-xs text-red-700 mt-0.5">
-              Löscht alle gespeicherten Trainingstage und Übungsfortschritte für {child.displayName}.
-            </p>
+        {studyMode ? (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <div>
+              <h4 className="text-sm font-bold text-slate-700">
+                Spielstand zurücksetzen (im Studien-Modus gesperrt)
+              </h4>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Im strikten Studien-Modus (
+                {child.studyGroup === 'control' ? 'Kontrollgruppe' : 'Trainingsgruppe'}) ist das
+                Zurücksetzen deaktiviert, damit Protokolltage und Prä/Post-Messungen nicht
+                verfälscht werden.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled
+              className="px-4 py-2.5 rounded-xl text-sm font-bold bg-slate-200 text-slate-500 cursor-not-allowed shrink-0 flex items-center justify-center gap-2"
+            >
+              <span>🔒</span>
+              <span>Spielstand zurücksetzen</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setResetError(null);
-              setShowResetModal(true);
-            }}
-            className="px-4 py-2.5 rounded-xl text-sm font-bold bg-red-600 hover:bg-red-700 text-white transition-colors shrink-0 shadow-xs flex items-center justify-center gap-2"
-          >
-            <span>⚠️</span>
-            <span>Spielstand zurücksetzen</span>
-          </button>
-        </div>
+        ) : (
+          <div className="space-y-3">
+            {hasPostAssessment && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                <strong>Hinweis:</strong> Für {child.displayName} liegt bereits ein gültiger
+                Abschlusstest (Post-ANT) vor. Nach dem Zurücksetzen der Trainingstage sollte
+                anschließend ein neuer Abschlusstest durchgeführt werden.
+              </div>
+            )}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-red-50/50 border border-red-100">
+              <div>
+                <h4 className="text-sm font-bold text-red-900">Spielstand zurücksetzen</h4>
+                <p className="text-xs text-red-700 mt-0.5">
+                  Löscht alle gespeicherten Trainingstage und Übungsfortschritte für {child.displayName}.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenModal}
+                className="px-4 py-2.5 rounded-xl text-sm font-bold bg-red-600 hover:bg-red-700 text-white transition-colors shrink-0 shadow-xs flex items-center justify-center gap-2"
+              >
+                <span>⚠️</span>
+                <span>Spielstand zurücksetzen</span>
+              </button>
+            </div>
+          </div>
+        )}
       </Section>
 
-      {showResetModal && (
+      {showModal && !studyMode && (
         <div
           role="dialog"
           aria-modal="true"
@@ -230,6 +306,13 @@ export default function ChildDashboard({ uid, child, onReset }: ChildDashboardPr
               Alle bisherigen Trainingstage und Übungsstände werden unwiderruflich gelöscht. Das Kind startet wieder bei Tag 1.
             </p>
 
+            {hasPostAssessment && (
+              <div className="p-3 rounded-lg bg-amber-50 text-amber-800 text-xs font-medium border border-amber-200">
+                Achtung: Ein gültiger Abschlusstest (Post-ANT) bleibt bestehen — bitte führe nach
+                erneutem Training einen neuen Post-Test durch.
+              </div>
+            )}
+
             {resetError && (
               <div className="p-3 rounded-lg bg-red-50 text-red-700 text-xs font-medium border border-red-200">
                 {resetError}
@@ -240,7 +323,7 @@ export default function ChildDashboard({ uid, child, onReset }: ChildDashboardPr
               <button
                 type="button"
                 disabled={resetting}
-                onClick={() => setShowResetModal(false)}
+                onClick={onCloseModal}
                 className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-colors disabled:opacity-50"
               >
                 Abbrechen
@@ -248,7 +331,7 @@ export default function ChildDashboard({ uid, child, onReset }: ChildDashboardPr
               <button
                 type="button"
                 disabled={resetting}
-                onClick={() => void handleConfirmReset()}
+                onClick={onConfirmReset}
                 className="px-4 py-2 rounded-xl text-sm font-bold bg-red-600 hover:bg-red-700 text-white transition-colors disabled:opacity-50 flex items-center gap-2"
               >
                 {resetting ? (
@@ -264,7 +347,7 @@ export default function ChildDashboard({ uid, child, onReset }: ChildDashboardPr
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }
 
