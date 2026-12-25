@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXIT_COMBO_GUARD_MS } from './gamepad';
 import { useConfirmInput } from './useConfirmInput';
@@ -36,6 +36,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -126,5 +127,121 @@ describe('useConfirmInput', () => {
     currentPad = makePad([]);
     act(() => flushRaf(236));
     expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignoriert Eingaben bei fokussiertem input/select/textarea', () => {
+    const onConfirm = vi.fn();
+    renderHook(() => useConfirmInput(onConfirm));
+
+    for (const tag of ['input', 'select', 'textarea']) {
+      const el = document.createElement(tag);
+      document.body.appendChild(el);
+      el.focus();
+      act(() => {
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+      });
+      el.remove();
+    }
+
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('blockiert Tastatur und Gamepad bei geöffnetem Dialog, wenn ignoreWhenDialogOpen aktiv ist', () => {
+    const onConfirm = vi.fn();
+    let currentPad = makePad([2]);
+    Object.defineProperty(navigator, 'getGamepads', {
+      value: () => [currentPad],
+      configurable: true,
+      writable: true,
+    });
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.appendChild(dialog);
+
+    renderHook(() => useConfirmInput(onConfirm, { ignoreWhenDialogOpen: true }));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      flushRaf(100);
+    });
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    // Dialog schließt während Button noch gehalten → darf keinen Phantom-Confirm feuern
+    dialog.remove();
+    act(() => flushRaf(116));
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    // Erst nach Loslassen und neuem Druck feuert Confirm
+    currentPad = makePad([]);
+    act(() => flushRaf(132));
+    currentPad = makePad([2]);
+    act(() => flushRaf(148));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('wartet mit requireReleaseOnEnable bis ein bereits gehaltener Button losgelassen wurde', () => {
+    const onConfirm = vi.fn();
+    let currentPad = makePad([2]);
+    Object.defineProperty(navigator, 'getGamepads', {
+      value: () => [currentPad],
+      configurable: true,
+      writable: true,
+    });
+
+    const { rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) =>
+        useConfirmInput(onConfirm, { enabled, requireReleaseOnEnable: true }),
+      { initialProps: { enabled: true } },
+    );
+
+    // Gehalten beim Mount → blockiert
+    act(() => {
+      flushRaf(100);
+      flushRaf(116);
+    });
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    // Loslassen + erneuter Druck → feuert einmal
+    currentPad = makePad([]);
+    act(() => flushRaf(132));
+    currentPad = makePad([2]);
+    act(() => flushRaf(148));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    // Re-enable während weiterhin gehalten → blockiert bis Loslassen
+    rerender({ enabled: false });
+    rerender({ enabled: true });
+    act(() => flushRaf(164));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('überspringt Tastatur-Confirm auf fokussierten Buttons/Links bei ignoreInteractiveElements=true, lässt Gamepad aktiv', () => {
+    const onConfirm = vi.fn();
+    let currentPad = makePad([]);
+    Object.defineProperty(navigator, 'getGamepads', {
+      value: () => [currentPad],
+      configurable: true,
+      writable: true,
+    });
+
+    renderHook(() => useConfirmInput(onConfirm, { ignoreInteractiveElements: true }));
+
+    const btn = document.createElement('button');
+    document.body.appendChild(btn);
+    btn.focus();
+    const enterEv = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    act(() => {
+      btn.dispatchEvent(enterEv);
+    });
+    expect(enterEv.defaultPrevented).toBe(false);
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    // Gamepad bestätigt weiterhin
+    act(() => flushRaf(100));
+    currentPad = makePad([2]);
+    act(() => flushRaf(116));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    btn.remove();
   });
 });

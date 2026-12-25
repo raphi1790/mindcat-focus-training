@@ -1,11 +1,13 @@
 import { isStudyMode, type ChildProgress } from '../data/progress';
 import type { Child, ExerciseId } from '../data/schema';
+import { useConfirmInput } from '../platform/input';
 import { EXERCISE_LABELS } from '../training/labels';
 
 interface TrainingPlanTabProps {
   child: Child;
   childProgress?: ChildProgress;
   exerciseSet: readonly ExerciseId[];
+  confirmEnabled?: boolean;
   onStartSession: () => void;
 }
 
@@ -28,6 +30,7 @@ export default function TrainingPlanTab({
   child,
   childProgress,
   exerciseSet,
+  confirmEnabled = true,
   onStartSession,
 }: TrainingPlanTabProps) {
   const isControl = child.studyGroup === 'control';
@@ -38,6 +41,13 @@ export default function TrainingPlanTab({
     childProgress.nextStep === 'done' ||
     blockedToday ||
     (isControl && childProgress.nextStep === 'training');
+
+  useConfirmInput(onStartSession, {
+    enabled: !startDisabled && confirmEnabled,
+    ignoreWhenDialogOpen: true,
+    requireReleaseOnEnable: true,
+    ignoreInteractiveElements: true,
+  });
 
   const modeBadge =
     child.studyGroup === 'trained'
@@ -82,14 +92,20 @@ export default function TrainingPlanTab({
           </div>
         )}
 
-        <div className="flex gap-4 items-center">
+        <div className="flex flex-wrap gap-4 items-center">
           <button
+            type="button"
             onClick={onStartSession}
             disabled={startDisabled}
-            className="bg-white text-purple-700 font-bold py-4 px-8 rounded-2xl hover:bg-purple-50 transition-colors text-xl shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+            className="bg-white text-purple-700 font-bold py-4 px-8 rounded-2xl hover:bg-purple-50 transition-colors text-xl shadow-md disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80"
           >
             {startButtonLabel(childProgress)}
           </button>
+          {!startDisabled && (
+            <span className="text-sm font-medium text-purple-100/90">
+              ⏎ / Leertaste / Arcade-Button zum Starten
+            </span>
+          )}
         </div>
       </div>
 

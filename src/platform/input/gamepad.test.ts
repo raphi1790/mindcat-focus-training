@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_DEADZONE,
   choiceFromGamepad,
   confirmPressedFromGamepad,
   directionFromGamepad,
+  directionVectorFromGamepad,
   exitComboPressedFromGamepad,
   isPartialExitFallbackFromGamepad,
   type GamepadLike,
@@ -54,6 +56,82 @@ describe('directionFromGamepad', () => {
   it('aktive Exit-Kombination (0+1 oder 8+9) liefert neutral {0, 0}', () => {
     expect(directionFromGamepad(pad({ pressed: [0, 1] }))).toEqual({ dx: 0, dy: 0 });
     expect(directionFromGamepad(pad({ axes: [0.9, -0.9], pressed: [8, 9] }))).toEqual({
+      dx: 0,
+      dy: 0,
+    });
+  });
+
+  it('includeActionButtons=false ignoriert Arcade-Buttons 0–3, lässt Stick & D-Pad aktiv', () => {
+    expect(directionFromGamepad(pad({ pressed: [0] }), undefined, false)).toEqual({ dx: 0, dy: 0 });
+    expect(directionFromGamepad(pad({ pressed: [1] }), undefined, false)).toEqual({ dx: 0, dy: 0 });
+    expect(directionFromGamepad(pad({ pressed: [2] }), undefined, false)).toEqual({ dx: 0, dy: 0 });
+    expect(directionFromGamepad(pad({ pressed: [3] }), undefined, false)).toEqual({ dx: 0, dy: 0 });
+    expect(directionFromGamepad(pad({ pressed: [15] }), undefined, false)).toEqual({ dx: 1, dy: 0 });
+    expect(directionFromGamepad(pad({ axes: [-0.8, 0] }), undefined, false)).toEqual({
+      dx: -1,
+      dy: 0,
+    });
+  });
+});
+
+describe('directionVectorFromGamepad', () => {
+  it('neutraler Zustand und Werte innerhalb der radialen Deadzone liefern {0, 0}', () => {
+    expect(directionVectorFromGamepad(pad())).toEqual({ dx: 0, dy: 0 });
+    expect(directionVectorFromGamepad(pad({ axes: [0.2, 0.2] }))).toEqual({ dx: 0, dy: 0 });
+    expect(directionVectorFromGamepad(pad({ axes: [DEFAULT_DEADZONE, 0] }))).toEqual({
+      dx: 0,
+      dy: 0,
+    });
+  });
+
+  it('Analog-Stick wird nach radialer Deadzone proportional auf (0..1] skaliert', () => {
+    const mid = directionVectorFromGamepad(pad({ axes: [0.65, 0] }));
+    expect(mid.dx).toBeCloseTo(0.5, 6);
+    expect(mid.dy).toBe(0);
+    expect(Math.hypot(mid.dx, mid.dy)).toBeCloseTo(0.5, 6);
+
+    const diag = directionVectorFromGamepad(pad({ axes: [0.5, 0.5] }));
+    const rawMag = Math.hypot(0.5, 0.5);
+    const expectedMag = (rawMag - DEFAULT_DEADZONE) / (1 - DEFAULT_DEADZONE);
+    expect(Math.hypot(diag.dx, diag.dy)).toBeCloseTo(expectedMag, 6);
+    expect(Math.hypot(diag.dx, diag.dy)).toBeGreaterThan(0);
+    expect(Math.hypot(diag.dx, diag.dy)).toBeLessThan(1);
+    expect(diag.dx).toBeCloseTo(diag.dy, 6);
+  });
+
+  it('klemmt Maximalausschlag und übersteuerte Achsen auf Länge 1', () => {
+    const diagFull = directionVectorFromGamepad(pad({ axes: [0.9, -0.9] }));
+    expect(Math.hypot(diagFull.dx, diagFull.dy)).toBeCloseTo(1, 6);
+    expect(diagFull.dx).toBeCloseTo(Math.SQRT1_2, 6);
+    expect(diagFull.dy).toBeCloseTo(-Math.SQRT1_2, 6);
+
+    const overRange = directionVectorFromGamepad(pad({ axes: [1.5, 0] }));
+    expect(overRange).toEqual({ dx: 1, dy: 0 });
+  });
+
+  it('D-Pad und digitale Arcade-Buttons liefern exakt Länge 1', () => {
+    const dpadRight = directionVectorFromGamepad(pad({ pressed: [15] }));
+    expect(Math.hypot(dpadRight.dx, dpadRight.dy)).toBeCloseTo(1, 10);
+
+    const dpadDiag = directionVectorFromGamepad(pad({ pressed: [12, 14] }));
+    expect(dpadDiag.dx).toBeCloseTo(-Math.SQRT1_2, 10);
+    expect(dpadDiag.dy).toBeCloseTo(-Math.SQRT1_2, 10);
+    expect(Math.hypot(dpadDiag.dx, dpadDiag.dy)).toBeCloseTo(1, 10);
+
+    const arcadeLeft = directionVectorFromGamepad(pad({ pressed: [1] }));
+    expect(arcadeLeft).toEqual({ dx: -1, dy: 0 });
+    expect(Math.hypot(arcadeLeft.dx, arcadeLeft.dy)).toBe(1);
+  });
+
+  it('behandelt NaN/Infinity, negative Deadzone und aktive Exit-Kombi sicher', () => {
+    expect(directionVectorFromGamepad(pad({ axes: [Number.NaN, 0.5] }))).toEqual({ dx: 0, dy: 0 });
+    expect(directionVectorFromGamepad(pad({ axes: [0, 0] }), -0.2)).toEqual({ dx: 0, dy: 0 });
+    expect(directionVectorFromGamepad(pad({ axes: [0.5, 0] }), -0.2)).toEqual({ dx: 0.5, dy: 0 });
+    expect(directionVectorFromGamepad(pad({ axes: [0.9, 0.9], pressed: [0, 1] }))).toEqual({
+      dx: 0,
+      dy: 0,
+    });
+    expect(directionVectorFromGamepad(pad({ axes: [0.9, 0.9], pressed: [8, 9] }))).toEqual({
       dx: 0,
       dy: 0,
     });

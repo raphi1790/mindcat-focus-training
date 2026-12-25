@@ -7,6 +7,12 @@
  * useChoiceInput verwenden — dort zählt der Event-Zeitstempel.
  */
 import { useEffect, useRef } from 'react';
+import {
+  hasEditableFocus,
+  hasOpenDialog,
+  isEditableElement,
+  isGlobalShortcutBlocked,
+} from './focusGuard';
 import { connectedGamepads, directionFromGamepad, type Axis, type Direction } from './gamepad';
 
 export interface DirectionalInputOptions {
@@ -20,6 +26,16 @@ export interface DirectionalInputOptions {
    * erzeugen). Standard '8-way' (Side, Chase, Anticipation).
    */
   mode?: '4-way' | '8-way';
+  /**
+   * Blockiert Pfeiltasten/Gamepad-Navigation, solange ein Modal-Dialog
+   * (`role="dialog"` / `role="alertdialog"`) geöffnet ist. Default `false`.
+   */
+  ignoreWhenDialogOpen?: boolean;
+  /**
+   * Ignoriert Arcade-Buttons 0–3 als horizontale Richtung (nur Stick + D-Pad).
+   * Empfohlen in Menüs, in denen Buttons 0–3 gleichzeitig zum Bestätigen dienen.
+   */
+  ignoreActionButtons?: boolean;
 }
 
 const ARROW_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'] as const;
@@ -45,7 +61,13 @@ export function resolveDirection(
 
 export function useDirectionalInput(
   onMove: (direction: Direction) => void,
-  { enabled = true, repeatDelayMs = 200, mode = '8-way' }: DirectionalInputOptions = {},
+  {
+    enabled = true,
+    repeatDelayMs = 200,
+    mode = '8-way',
+    ignoreWhenDialogOpen = false,
+    ignoreActionButtons = false,
+  }: DirectionalInputOptions = {},
 ): void {
   const keys = useRef<Record<ArrowKey, boolean>>({
     ArrowUp: false,
@@ -55,11 +77,16 @@ export function useDirectionalInput(
   });
   const lastMoveTime = useRef(0);
   const enabledRef = useRef(enabled);
+  const ignoreDialogsRef = useRef(ignoreWhenDialogOpen);
   const onMoveRef = useRef(onMove);
 
   useEffect(() => {
     enabledRef.current = enabled;
   }, [enabled]);
+
+  useEffect(() => {
+    ignoreDialogsRef.current = ignoreWhenDialogOpen;
+  }, [ignoreWhenDialogOpen]);
 
   useEffect(() => {
     onMoveRef.current = onMove;
@@ -77,6 +104,9 @@ export function useDirectionalInput(
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!enabledRef.current) return;
+      if (isEditableElement(e.target) || hasEditableFocus()) return;
+      if (ignoreDialogsRef.current && hasOpenDialog()) return;
       if (isArrowKey(e.key)) {
         e.preventDefault(); // Scrollen verhindern
         keys.current[e.key] = true;
@@ -104,14 +134,15 @@ export function useDirectionalInput(
       if (keys.current.ArrowRight) dx += 1;
 
       for (const gp of connectedGamepads()) {
-        const dir = directionFromGamepad(gp);
+        const dir = directionFromGamepad(gp, undefined, !ignoreActionButtons);
         if (dir.dx !== 0) dx = dir.dx;
         if (dir.dy !== 0) dy = dir.dy;
       }
 
       const resolved = resolveDirection(dx, dy, mode);
+      const blocked = isGlobalShortcutBlocked(null, ignoreDialogsRef.current);
 
-      if (enabledRef.current && resolved) {
+      if (enabledRef.current && !blocked && resolved) {
         if (time - lastMoveTime.current > repeatDelayMs) {
           onMoveRef.current(resolved);
           lastMoveTime.current = time;
@@ -133,5 +164,5 @@ export function useDirectionalInput(
       cancelAnimationFrame(rafId);
       resetKeys();
     };
-  }, [repeatDelayMs, mode]);
+  }, [repeatDelayMs, mode, ignoreActionButtons]);
 }

@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { normalizeDirection, useContinuousDirection } from './useContinuousDirection';
+import {
+  clampDirectionVector,
+  normalizeDirection,
+  useContinuousDirection,
+} from './useContinuousDirection';
 
 let rafQueue: FrameRequestCallback[] = [];
 
@@ -44,6 +48,17 @@ describe('normalizeDirection', () => {
     expect(dir.dx).toBeCloseTo(Math.SQRT1_2, 10);
     expect(dir.dy).toBeCloseTo(-Math.SQRT1_2, 10);
     expect(Math.hypot(dir.dx, dir.dy)).toBeCloseTo(1, 10);
+  });
+});
+
+describe('clampDirectionVector', () => {
+  it('erhält proportionale Längen <= 1 und klemmt Vektoren > 1 auf Einheitslänge', () => {
+    expect(clampDirectionVector(0.3, -0.4)).toEqual({ dx: 0.3, dy: -0.4 });
+    const clamped = clampDirectionVector(3, 4);
+    expect(clamped.dx).toBeCloseTo(0.6, 10);
+    expect(clamped.dy).toBeCloseTo(0.8, 10);
+    expect(Math.hypot(clamped.dx, clamped.dy)).toBeCloseTo(1, 10);
+    expect(Object.is(clampDirectionVector(-0, 0).dx, -0)).toBe(false);
   });
 });
 
@@ -122,7 +137,19 @@ describe('useContinuousDirection', () => {
     expect(result.current.current.dx).toBeCloseTo(Math.SQRT1_2);
     expect(result.current.current.dy).toBeCloseTo(Math.SQRT1_2);
 
+    fakePad.axes = [0.65, 0];
+    act(() => flushRaf(24));
+    expect(result.current.current.dx).toBeCloseTo(0.5, 6);
+    expect(result.current.current.dy).toBe(0);
+    expect(Math.hypot(result.current.current.dx, result.current.current.dy)).toBeCloseTo(0.5, 6);
+
     fakePad.axes = [0, 0];
+    fakePad.buttons[15]!.pressed = true; // D-Pad rechts → exakt 1.0
+    act(() => flushRaf(30));
+    expect(result.current.current).toEqual({ dx: 1, dy: 0 });
+    expect(Math.hypot(result.current.current.dx, result.current.current.dy)).toBe(1);
+
+    fakePad.buttons[15]!.pressed = false;
     act(() => flushRaf(32));
     expect(result.current.current).toEqual({ dx: 0, dy: 0 });
   });
