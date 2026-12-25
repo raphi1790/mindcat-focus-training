@@ -23,6 +23,11 @@ export interface Direction {
   dy: Axis;
 }
 
+export interface DirectionVector {
+  dx: number;
+  dy: number;
+}
+
 export type Choice = 'L' | 'R';
 
 export const DEFAULT_DEADZONE = 0.3;
@@ -67,6 +72,7 @@ function pressed(gp: GamepadLike, index: number): boolean {
 export function directionFromGamepad(
   gp: GamepadLike,
   deadzone: number = DEFAULT_DEADZONE,
+  includeActionButtons = true,
 ): Direction {
   if (exitComboPressedFromGamepad(gp)) return { dx: 0, dy: 0 };
 
@@ -85,10 +91,60 @@ export function directionFromGamepad(
   if (pressed(gp, DPAD.left)) dx = -1;
   if (pressed(gp, DPAD.right)) dx = 1;
 
-  if (ARCADE_LEFT.some((i) => pressed(gp, i))) dx = -1;
-  if (ARCADE_RIGHT.some((i) => pressed(gp, i))) dx = 1;
+  if (includeActionButtons) {
+    if (ARCADE_LEFT.some((i) => pressed(gp, i))) dx = -1;
+    if (ARCADE_RIGHT.some((i) => pressed(gp, i))) dx = 1;
+  }
 
   return { dx: Math.sign(dx) as Axis, dy: Math.sign(dy) as Axis };
+}
+
+/**
+ * Kontinuierlicher Richtungsvektor aus einem Gamepad (für `useContinuousDirection`).
+ * - Analog-Stick (Achsen 0/1): radiale Deadzone, stufenlos auf (0..1] skaliert,
+ *   sodass `Math.hypot(dx, dy) <= 1`.
+ * - D-Pad & Arcade-Buttons: überschreiben die jeweilige Achse digital auf ±1;
+ *   bei reiner Digitaleingabe entsteht ein Einheitsvektor (`hypot === 1`).
+ * - Bei aktiver Exit-Kombination neutral `{ dx: 0, dy: 0 }`.
+ */
+export function directionVectorFromGamepad(
+  gp: GamepadLike,
+  deadzone: number = DEFAULT_DEADZONE,
+): DirectionVector {
+  if (exitComboPressedFromGamepad(gp)) return { dx: 0, dy: 0 };
+
+  const rawX = gp.axes[0] ?? 0;
+  const rawY = gp.axes[1] ?? 0;
+  let dx = 0;
+  let dy = 0;
+
+  const dz = Math.max(0, deadzone);
+  if (Number.isFinite(rawX) && Number.isFinite(rawY) && dz < 1) {
+    const mag = Math.hypot(rawX, rawY);
+    if (mag > 0 && mag > dz) {
+      const scaled = Math.min(1, (mag - dz) / (1 - dz));
+      dx = (rawX / mag) * scaled;
+      dy = (rawY / mag) * scaled;
+    }
+  }
+
+  let digitalX: Axis = 0;
+  let digitalY: Axis = 0;
+  if (pressed(gp, DPAD.up)) digitalY = -1;
+  if (pressed(gp, DPAD.down)) digitalY = 1;
+  if (pressed(gp, DPAD.left)) digitalX = -1;
+  if (pressed(gp, DPAD.right)) digitalX = 1;
+  if (ARCADE_LEFT.some((i) => pressed(gp, i))) digitalX = -1;
+  if (ARCADE_RIGHT.some((i) => pressed(gp, i))) digitalX = 1;
+
+  if (digitalX !== 0) dx = digitalX;
+  if (digitalY !== 0) dy = digitalY;
+
+  const finalMag = Math.hypot(dx, dy);
+  if (finalMag > 1) {
+    return { dx: dx / finalMag, dy: dy / finalMag };
+  }
+  return { dx: dx === 0 ? 0 : dx, dy: dy === 0 ? 0 : dy };
 }
 
 /**

@@ -9,6 +9,14 @@
  */
 import { useEffect, useRef } from 'react';
 import {
+  hasEditableFocus,
+  hasInteractiveFocus,
+  hasOpenDialog,
+  isEditableElement,
+  isGlobalShortcutBlocked,
+  isInteractiveElement,
+} from './focusGuard';
+import {
   EXIT_COMBO_GUARD_MS,
   confirmPressedFromGamepad,
   connectedGamepads,
@@ -19,6 +27,24 @@ import {
 export interface ConfirmInputOptions {
   /** Eingabe aktiv? */
   enabled?: boolean;
+  /**
+   * Blockiert Confirm-Shortcuts (Tastatur & Gamepad), solange ein Modal-Dialog
+   * (`role="dialog"` / `role="alertdialog"`) geöffnet ist. Default `false`,
+   * damit bestehende Dialog-Komponenten (z. B. `ExerciseCompletionModal`) weiterarbeiten.
+   */
+  ignoreWhenDialogOpen?: boolean;
+  /**
+   * Fordert beim Mount bzw. beim erneuten Aktivieren (`enabled: false → true`),
+   * dass ein bereits gedrückt gehaltener Gamepad-Button zuerst losgelassen wird,
+   * bevor ein Confirm ausgelöst werden kann (verhindert versehentlichen Neustart).
+   */
+  requireReleaseOnEnable?: boolean;
+  /**
+   * Überspringt Tastatur-Confirm (`Enter`/`Space`), wenn ein natives/ARIA-Bedienelement
+   * (z. B. `<button>`, `<summary>`, `<a href>`, `[role="tab"]`) fokussiert ist, damit
+   * dessen eigene Aktivierung nicht abgefangen wird. Gamepad-Confirm bleibt weiterhin aktiv.
+   */
+  ignoreInteractiveElements?: boolean;
 }
 
 function readGamepadConfirm(): {
@@ -40,18 +66,34 @@ function readGamepadConfirm(): {
 
 export function useConfirmInput(
   onConfirm: () => void,
-  { enabled = true }: ConfirmInputOptions = {},
+  {
+    enabled = true,
+    ignoreWhenDialogOpen = false,
+    requireReleaseOnEnable = false,
+    ignoreInteractiveElements = false,
+  }: ConfirmInputOptions = {},
 ): void {
   const enabledRef = useRef(enabled);
   const onConfirmRef = useRef(onConfirm);
+  const ignoreDialogsRef = useRef(ignoreWhenDialogOpen);
+  const requireReleaseRef = useRef(requireReleaseOnEnable);
+  const ignoreInteractiveRef = useRef(ignoreInteractiveElements);
+  const waitForReleaseRef = useRef(requireReleaseOnEnable);
   const wasPressed = useRef(false);
   const pendingSinceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    ignoreDialogsRef.current = ignoreWhenDialogOpen;
+    requireReleaseRef.current = requireReleaseOnEnable;
+    ignoreInteractiveRef.current = ignoreInteractiveElements;
+  }, [ignoreWhenDialogOpen, requireReleaseOnEnable, ignoreInteractiveElements]);
 
   useEffect(() => {
     enabledRef.current = enabled;
     if (!enabled) {
       wasPressed.current = false;
       pendingSinceRef.current = null;
+      waitForReleaseRef.current = requireReleaseRef.current;
     }
   }, [enabled]);
 
@@ -62,6 +104,14 @@ export function useConfirmInput(
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!enabledRef.current || e.repeat) return;
+      if (isEditableElement(e.target) || hasEditableFocus()) return;
+      if (ignoreDialogsRef.current && hasOpenDialog()) return;
+      if (
+        ignoreInteractiveRef.current &&
+        (isInteractiveElement(e.target) || hasInteractiveFocus())
+      ) {
+        return;
+      }
       if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
         e.preventDefault();
         onConfirmRef.current();
@@ -85,8 +135,18 @@ export function useConfirmInput(
         return;
       }
 
-      if (exitLatched) {
-        if (!isPressed) exitLatched = false;
+      if (exitLatched || waitForReleaseRef.current) {
+        if (!isPressed) {
+          exitLatched = false;
+          waitForReleaseRef.current = false;
+        }
+        wasPressed.current = isPressed;
+        rafId = requestAnimationFrame(poll);
+        return;
+      }
+
+      if (isGlobalShortcutBlocked(null, ignoreDialogsRef.current)) {
+        pendingSinceRef.current = null;
         wasPressed.current = isPressed;
         rafId = requestAnimationFrame(poll);
         return;

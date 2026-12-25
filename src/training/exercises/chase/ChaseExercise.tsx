@@ -187,7 +187,7 @@ export default function ChaseExercise({ seed, onComplete, onCancel, initialState
     >
       <div
         data-testid="chase-umbrella"
-        className="absolute flex items-center justify-center text-2xl sm:text-4xl pointer-events-none"
+        className="absolute flex items-center justify-center text-2xl sm:text-4xl lg:text-5xl pointer-events-none"
         style={{
           width: `${UMBRELLA_SIZE}%`,
           height: `${UMBRELLA_SIZE}%`,

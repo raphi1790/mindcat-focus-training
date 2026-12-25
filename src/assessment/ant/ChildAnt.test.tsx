@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AntConfig } from '../../data/schema';
 import ChildAnt, { type AntRunResult } from './ChildAnt';
-import { getAntConfigForAge } from './config';
+import { ANT_GEOMETRY, getAntConfigForAge } from './config';
 import type { PlannedTrial } from './trials';
 
 const SINGLE_TRIAL: PlannedTrial = {
@@ -14,9 +14,11 @@ const SINGLE_TRIAL: PlannedTrial = {
   fixationMs: 400,
 };
 
+let currentPlannedTrial: PlannedTrial = SINGLE_TRIAL;
+
 vi.mock('./trials', () => ({
-  generatePracticeBlock: () => [SINGLE_TRIAL],
-  generateTestBlock: () => [SINGLE_TRIAL],
+  generatePracticeBlock: () => [currentPlannedTrial],
+  generateTestBlock: () => [currentPlannedTrial],
 }));
 
 let rafQueue: FrameRequestCallback[] = [];
@@ -52,6 +54,7 @@ async function flushNextPaint(frameMs = 16) {
 
 describe('ChildAnt — Kohorten-Antwortfenster & SOA-Timing', () => {
   beforeEach(() => {
+    currentPlannedTrial = SINGLE_TRIAL;
     vi.useFakeTimers();
     rafQueue = [];
     pendingRafIds.clear();
@@ -210,4 +213,68 @@ describe('ChildAnt — Kohorten-Antwortfenster & SOA-Timing', () => {
     expect(result.rawTrials[0]!.correct).toBeNull();
     expect(result.rawTrials[0]!.rt).toBeNull();
   });
+
+  it('hält Rueda-2004-Geometriekonstanten ein (Exzentrizität 72–84 px, Verhältnis 0.11–0.18, keine Überlappung)', () => {
+    const { fishWidthPx, fishHeightPx, fishGapPx, fishCount, rowWidthPx, verticalOffsetPx } = ANT_GEOMETRY;
+    expect(rowWidthPx).toBe(fishCount * fishWidthPx + (fishCount - 1) * fishGapPx);
+    expect(verticalOffsetPx).toBeGreaterThanOrEqual(72);
+    expect(verticalOffsetPx).toBeLessThanOrEqual(84);
+
+    const ratio = verticalOffsetPx / rowWidthPx;
+    expect(ratio).toBeGreaterThanOrEqual(0.11);
+    expect(ratio).toBeLessThanOrEqual(0.18);
+
+    // Fixationskreuz `+` (text-6xl = 60 px Box, ±30 px) darf nicht mit Fischreihe oder Cue-Stern überlappen.
+    const fixationHalfBoxPx = 30;
+    const rowHalfBoxPx = fishHeightPx / 2;
+    expect(verticalOffsetPx - rowHalfBoxPx - fixationHalfBoxPx).toBeGreaterThan(0);
+    // Double-Cue-Sterne (text-6xl = 60 px Box) haben klaren Abstand zueinander.
+    expect(2 * verticalOffsetPx - 60).toBeGreaterThan(0);
+  });
+
+  it.each(['top', 'bottom'] as const)(
+    'rendert Spatial-Cue und Ziel-Fischreihe in derselben Zone (%s) mit identischem vertikalen Versatz',
+    async (position) => {
+      currentPlannedTrial = {
+        cue: 'spatial',
+        flanker: 'congruent',
+        position,
+        targetDir: 'R',
+        fixationMs: 400,
+      };
+      const otherPosition = position === 'top' ? 'bottom' : 'top';
+      const compactConfig: AntConfig = {
+        ...getAntConfigForAge(6),
+        testBlocks: 1,
+      };
+
+      const { getByTestId } = render(
+        <ChildAnt seed={`spatial-${position}`} config={compactConfig} onComplete={() => {}} onCancel={() => {}} />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /Los geht’s!/i }));
+      await flushMicrotasks();
+
+      // Cue-Phase: Stern erscheint exakt in der Zielzone, nicht in der gegenüberliegenden Zone.
+      await advanceTimers(400);
+      await flushNextPaint(16);
+      const targetZone = getByTestId(`ant-zone-${position}`);
+      const otherZone = getByTestId(`ant-zone-${otherPosition}`);
+      const expectedOffset = position === 'top' ? -ANT_GEOMETRY.verticalOffsetPx : ANT_GEOMETRY.verticalOffsetPx;
+      const cueTransform = targetZone.style.transform;
+
+      expect(targetZone.getAttribute('data-offset-px')).toBe(String(expectedOffset));
+      expect(targetZone.textContent).toContain('⭐');
+      expect(otherZone.textContent).toBe('');
+
+      // Target-Phase: Fischreihe erscheint in derselben Zone mit identischem Transform.
+      await advanceTimers(118);
+      await flushNextPaint(16);
+      await advanceTimers(418);
+      await flushNextPaint(16);
+      expect(targetZone.style.transform).toBe(cueTransform);
+      expect(targetZone.querySelectorAll('svg')).toHaveLength(ANT_GEOMETRY.fishCount);
+      expect(otherZone.querySelectorAll('svg')).toHaveLength(0);
+    },
+  );
 });

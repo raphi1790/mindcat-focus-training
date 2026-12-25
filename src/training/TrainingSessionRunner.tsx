@@ -20,6 +20,7 @@ import { Confetti, soundManager } from '../ui';
 import { createExerciseProgress, type ExerciseProgressState } from './engine';
 import { EXERCISE_COMPONENTS } from './exercises';
 import { EXERCISE_ICONS, EXERCISE_LABELS } from './labels';
+import { ExerciseIntroCard } from './shared/ExerciseIntroCard';
 import RewardScreen from './RewardScreen';
 import { starsForResult } from './rewards';
 import {
@@ -76,9 +77,11 @@ function computeElapsedMs(
   results: readonly ExerciseResult[],
   baseElapsedMs: number,
   mountTs: number | null,
+  pausedMs: number = 0,
 ): number {
   const fromResults = sumExerciseDurations(results);
-  const fromClock = mountTs === null ? baseElapsedMs : baseElapsedMs + Math.max(0, now() - mountTs);
+  const fromClock =
+    mountTs === null ? baseElapsedMs : baseElapsedMs + Math.max(0, now() - mountTs - pausedMs);
   return Math.max(fromResults, fromClock);
 }
 
@@ -222,6 +225,7 @@ export default function TrainingSessionRunner({
     [ageGroup, exerciseIds],
   );
   const [state, setState] = useState<RunnerState>({ step: 'init' });
+  const [introAcceptedKey, setIntroAcceptedKey] = useState<string | null>(null);
 
   const sessionIdRef = useRef<string | null>(null);
   const initRef = useRef(false);
@@ -229,6 +233,29 @@ export default function TrainingSessionRunner({
   const carryOverRef = useRef<CarryOverMap>({});
   const baseElapsedMsRef = useRef(0);
   const mountTsRef = useRef<number | null>(null);
+  const introPausedMsRef = useRef(0);
+  const introOpenedAtRef = useRef<number | null>(null);
+
+  const activeExerciseKey =
+    state.step === 'running' ? `${rotationQueue[state.index]}-${state.index}` : null;
+  const isShowingIntro = activeExerciseKey !== null && introAcceptedKey !== activeExerciseKey;
+
+  useEffect(() => {
+    if (isShowingIntro && introOpenedAtRef.current === null) {
+      introOpenedAtRef.current = now();
+    } else if (!isShowingIntro && introOpenedAtRef.current !== null) {
+      introPausedMsRef.current += Math.max(0, now() - introOpenedAtRef.current);
+      introOpenedAtRef.current = null;
+    }
+  }, [isShowingIntro]);
+
+  const acceptIntro = useCallback((exerciseKey: string) => {
+    if (introOpenedAtRef.current !== null) {
+      introPausedMsRef.current += Math.max(0, now() - introOpenedAtRef.current);
+      introOpenedAtRef.current = null;
+    }
+    setIntroAcceptedKey(exerciseKey);
+  }, []);
 
   useBeforeUnloadWarning(
     state.step === 'running' ||
@@ -291,7 +318,12 @@ export default function TrainingSessionRunner({
     (index: number, prevResults: ExerciseResult[], result: ExerciseResult) => {
       const results = [...prevResults, result];
       carryOverRef.current = updateCarryOverLevel(carryOverRef.current, result);
-      const elapsedMs = computeElapsedMs(results, baseElapsedMsRef.current, mountTsRef.current);
+      const elapsedMs = computeElapsedMs(
+        results,
+        baseElapsedMsRef.current,
+        mountTsRef.current,
+        introPausedMsRef.current,
+      );
       const hasNext = shouldContinueSession({
         completedCount: results.length,
         coreCount: exerciseIds.length,
@@ -401,12 +433,25 @@ export default function TrainingSessionRunner({
 
   if (state.step === 'running') {
     const exerciseId = rotationQueue[state.index]!;
-    const ExerciseComponent = EXERCISE_COMPONENTS[exerciseId];
     const { index, results, initialState } = state;
+    const exerciseKey = `${exerciseId}-${index}`;
+    if (introAcceptedKey !== exerciseKey) {
+      return (
+        <ExerciseIntroCard
+          key={`intro-${exerciseKey}`}
+          exerciseId={exerciseId}
+          startLevel={initialState?.level}
+          sessionBadge={`Übung ${index + 1}`}
+          onStart={() => acceptIntro(exerciseKey)}
+          onCancel={handleCancel}
+        />
+      );
+    }
+    const ExerciseComponent = EXERCISE_COMPONENTS[exerciseId];
     const occurrence = countPriorOccurrences(rotationQueue, index, exerciseId);
     return (
       <ExerciseComponent
-        key={`${exerciseId}-${index}`}
+        key={exerciseKey}
         ageGroup={ageGroup}
         seed={deriveExerciseSeed(sessionSeed, exerciseId, occurrence)}
         initialState={initialState}

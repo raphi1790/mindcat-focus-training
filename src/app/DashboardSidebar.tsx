@@ -1,6 +1,6 @@
 import type { Child } from '../data/schema';
 
-export type DashboardTab = 'TRAINING_PLAN' | 'TESTS' | 'PROGRESS';
+export type DashboardTab = 'TRAINING_PLAN' | 'TESTS' | 'PROGRESS' | 'STUDY_INFO';
 
 interface DashboardSidebarProps {
   child: Child;
@@ -48,6 +48,11 @@ export default function DashboardSidebar({
           onClick={() => onSelectTab('PROGRESS')}
           label="📊 Fortschritt"
         />
+        <NavTabButton
+          active={activeTab === 'STUDY_INFO'}
+          onClick={() => onSelectTab('STUDY_INFO')}
+          label="📖 Studie & Ziel"
+        />
       </nav>
 
       <div className="mt-auto pt-6 border-t border-slate-800 space-y-3">
@@ -78,8 +83,10 @@ export default function DashboardSidebar({
 function NavTabButton({ active, onClick, label }: { active: boolean; onClick: () => void; label: string }) {
   return (
     <button
+      type="button"
+      aria-current={active ? 'page' : undefined}
       onClick={onClick}
-      className={`w-full text-left px-4 py-3 rounded-lg transition-colors font-medium ${
+      className={`w-full text-left px-4 py-3 rounded-lg transition-colors font-medium focus:outline-none focus:ring-2 focus:ring-purple-400 ${
         active ? 'bg-purple-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'
       }`}
     >

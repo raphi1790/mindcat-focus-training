@@ -122,14 +122,14 @@ export default function SideExercise({ onComplete, onCancel, initialState, onLev
           className="absolute flex items-center justify-center rounded-2xl bg-[radial-gradient(circle_at_30%_30%,#9c6b3c,#7a4a1f)] shadow-inner border-2 border-[#5c3514]/50"
           style={{ left: `${r.x}%`, top: `${r.y}%`, width: `${r.width}%`, height: `${r.height}%` }}
         >
-          <span className="text-lg sm:text-xl opacity-60 select-none">💧</span>
+          <span className="text-lg sm:text-xl lg:text-2xl opacity-60 select-none">💧</span>
         </div>
       ))}
       {layout.grass.map((r, i) => (
         <div
           key={`grass-${i}`}
           data-testid="side-grass"
-          className="absolute flex items-center justify-center text-2xl sm:text-3xl bg-[radial-gradient(circle_at_35%_35%,#66ce6a,#3f9e44)] animate-pulse-soft"
+          className="absolute flex items-center justify-center text-2xl sm:text-3xl lg:text-4xl bg-[radial-gradient(circle_at_35%_35%,#66ce6a,#3f9e44)] animate-pulse-soft"
           style={{ left: `${r.x}%`, top: `${r.y}%`, width: `${r.width}%`, height: `${r.height}%` }}
         >
           <span className="animate-pop">🌿</span>

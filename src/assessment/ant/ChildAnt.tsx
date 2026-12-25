@@ -4,7 +4,7 @@ import { useChoiceInput, useConfirmInput, type ChoiceEvent } from '../../platfor
 import { createRng } from '../../platform/rng';
 import { deadlineAfter, isAbort, nextPaint, now, waitMs } from '../../platform/timing';
 import type { AgeGroup, AntConfig, AntScores, AssessmentQuality, Trial } from '../../data/schema';
-import { getAntConfigForAge } from './config';
+import { ANT_GEOMETRY, getAntConfigForAge } from './config';
 import { generatePracticeBlock, generateTestBlock, type PlannedTrial } from './trials';
 import { scoreAnt } from './scoring';
 import Fish, { type FishStatus } from './Fish';
@@ -25,6 +25,9 @@ import Fish, { type FishStatus } from './Fish';
  *  - Feedback nur im Übungsblock; im Testblock füllt ein neutrales
  *    Post-Target-Intervall den Trial auf konstante `totalTrialMs` auf
  *    (d4 = total − verbraucht). Belohnung im Test nur block-weise (Pausen).
+ *  - Geometrie: `ANT_GEOMETRY` (in `./config.ts`) approximiert Rueda et al. (2004)
+ *    bei ~55–60 cm Sitzabstand auf Standard-Desktop-Displays (~96–110 CSS ppi):
+ *    `512 px` 5-Fische-Reihe, `±76 px` Exzentrizität (`76/512 ≈ 0.148`).
  *  - Vollständiges Trial-Log der Testblöcke; Scoring inkl. Exclusion-Regel.
  */
 
@@ -342,9 +345,17 @@ function TrialScreen({
         </span>
       </div>
 
-      <div className="relative w-full h-[600px] flex flex-col items-center justify-center">
-        {/* Obere Zone */}
-        <div className="absolute top-0 h-48 w-full flex items-center justify-center">
+      <div className="relative w-full h-[240px] flex items-center justify-center">
+        {/* Obere Zone (Spatial/Double-Cue und Fischreihe teilen dasselbe vertikale Zentrum) */}
+        <div
+          data-testid="ant-zone-top"
+          data-offset-px={-ANT_GEOMETRY.verticalOffsetPx}
+          className="absolute top-1/2 left-1/2 w-full flex items-center justify-center"
+          style={{
+            height: ANT_GEOMETRY.fishHeightPx,
+            transform: `translate(-50%, calc(-50% - ${ANT_GEOMETRY.verticalOffsetPx}px))`,
+          }}
+        >
           {showCueTop && <CueStar />}
           {showFish && trial.position === 'top' && (
             <FishRow trial={trial} feedback={phase === 'feedback' ? feedback : null} />
@@ -352,16 +363,27 @@ function TrialScreen({
         </div>
 
         {/* Fixation / Center-Cue */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-24 flex items-center justify-center">
+        <div
+          data-testid="ant-zone-center"
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center"
+        >
           {phase === 'cue' && trial.cue === 'central' ? (
             <CueStar />
           ) : (
-            <div className="text-6xl font-light text-slate-800">+</div>
+            <div className="text-6xl leading-none font-light text-slate-800">+</div>
           )}
         </div>
 
-        {/* Untere Zone */}
-        <div className="absolute bottom-0 h-48 w-full flex items-center justify-center">
+        {/* Untere Zone (Spatial/Double-Cue und Fischreihe teilen dasselbe vertikale Zentrum) */}
+        <div
+          data-testid="ant-zone-bottom"
+          data-offset-px={ANT_GEOMETRY.verticalOffsetPx}
+          className="absolute top-1/2 left-1/2 w-full flex items-center justify-center"
+          style={{
+            height: ANT_GEOMETRY.fishHeightPx,
+            transform: `translate(-50%, calc(-50% + ${ANT_GEOMETRY.verticalOffsetPx}px))`,
+          }}
+        >
           {showCueBottom && <CueStar />}
           {showFish && trial.position === 'bottom' && (
             <FishRow trial={trial} feedback={phase === 'feedback' ? feedback : null} />
@@ -383,7 +405,7 @@ function TrialScreen({
 
 /** Statischer Cue-Stern (bewusst ohne Animation — Test bleibt RT-rein). */
 function CueStar() {
-  return <div className="text-6xl">⭐</div>;
+  return <div className="text-6xl leading-none">⭐</div>;
 }
 
 function FishRow({
@@ -400,25 +422,32 @@ function FishRow({
   const targetStatus: FishStatus =
     feedback === 'correct' ? 'success' : feedback === 'wrong' || feedback === 'missed' ? 'error' : 'neutral';
 
+  const rowStyle = {
+    gap: ANT_GEOMETRY.fishGapPx,
+    height: ANT_GEOMETRY.fishHeightPx,
+    width: ANT_GEOMETRY.rowWidthPx,
+  };
+
   if (trial.flanker === 'neutral') {
+    const spacerStyle = { width: ANT_GEOMETRY.fishWidthPx };
     return (
-      <div className="flex h-24 items-center justify-center">
-        <div className="w-24 mx-1" />
-        <div className="w-24 mx-1" />
-        <Fish direction={targetDir} status={targetStatus} className="mx-1" />
-        <div className="w-24 mx-1" />
-        <div className="w-24 mx-1" />
+      <div className="flex items-center justify-center" style={rowStyle}>
+        <div style={spacerStyle} />
+        <div style={spacerStyle} />
+        <Fish direction={targetDir} status={targetStatus} />
+        <div style={spacerStyle} />
+        <div style={spacerStyle} />
       </div>
     );
   }
 
   return (
-    <div className="flex h-24 items-center justify-center">
-      <Fish direction={flankerDir} className="mx-1" />
-      <Fish direction={flankerDir} className="mx-1" />
-      <Fish direction={targetDir} status={targetStatus} className="mx-1" />
-      <Fish direction={flankerDir} className="mx-1" />
-      <Fish direction={flankerDir} className="mx-1" />
+    <div className="flex items-center justify-center" style={rowStyle}>
+      <Fish direction={flankerDir} />
+      <Fish direction={flankerDir} />
+      <Fish direction={targetDir} status={targetStatus} />
+      <Fish direction={flankerDir} />
+      <Fish direction={flankerDir} />
     </div>
   );
 }

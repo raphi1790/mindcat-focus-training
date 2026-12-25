@@ -144,4 +144,39 @@ describe('Login & AuthContext', () => {
     expect(() => render(<BareConsumer />)).toThrow(/AuthProvider/);
     consoleSpy.mockRestore();
   });
+
+  it('zeigt Kurzbeschreibung vor dem Login, öffnet die Studien-Erklärseite und kehrt zur Anmeldung zurück', () => {
+    render(
+      <AuthProvider>
+        <Login />
+      </AuthProvider>,
+    );
+
+    expect(screen.getByText(/Spielerisches Aufmerksamkeitstraining für 4- und 6-Jährige/i)).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: /Über die Studie & das Training erfahren/i }));
+
+    // Hero, 3 Aufmerksamkeitsnetzwerke, 5-Tage-Timeline, Quellen & Datenschutz
+    expect(screen.getByRole('heading', { level: 1, name: /Spielerisches Aufmerksamkeitstraining/i })).toBeDefined();
+    expect(screen.getByRole('heading', { level: 3, name: 'Alerting' })).toBeDefined();
+    expect(screen.getByRole('heading', { level: 3, name: 'Kohorte 4-Jährige' })).toBeDefined();
+    expect(screen.getByRole('heading', { level: 3, name: 'Wissenschaftliche Quellen' })).toBeDefined();
+    expect(screen.getByRole('img', { name: /Alerting-Netzwerk/i })).toBeDefined();
+    expect(screen.getByRole('img', { name: /Orienting-Netzwerk/i })).toBeDefined();
+    expect(screen.getByRole('img', { name: /Exekutive Aufmerksamkeit/i })).toBeDefined();
+    expect(screen.getByRole('img', { name: /5-Tage-Studienablauf/i })).toBeDefined();
+    expect(screen.getByRole('img', { name: /Normative Referenzbereiche nach Rueda/i })).toBeDefined();
+    expect(screen.getByText(/14931–14936/)).toBeDefined();
+    expect(screen.getByText(/1029–1040/)).toBeDefined();
+    expect(screen.getByText(/Datenschutz bei Kinderdaten/i)).toBeDefined();
+
+    // Zurück zur Anmeldung (oberer Zurück-Button)
+    fireEvent.click(screen.getByRole('button', { name: /^←?\s*Zurück zur Anmeldung$/i }));
+    expect(screen.getByLabelText('E-Mail')).toBeDefined();
+
+    // Erneut öffnen & über unteren „Jetzt starten"-CTA zurückkehren
+    fireEvent.click(screen.getByRole('button', { name: /Über die Studie & das Training erfahren/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Jetzt starten \(Zurück zur Anmeldung\)/i }));
+    expect(screen.getByLabelText('E-Mail')).toBeDefined();
+  });
 });

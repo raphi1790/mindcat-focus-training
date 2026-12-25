@@ -7,10 +7,19 @@ export {
   confirmPressedFromGamepad,
   connectedGamepads,
   directionFromGamepad,
+  directionVectorFromGamepad,
   exitComboPressedFromGamepad,
   isPartialExitFallbackFromGamepad,
 } from './gamepad';
-export type { Axis, Choice, Direction, GamepadLike } from './gamepad';
+export type { Axis, Choice, Direction, DirectionVector, GamepadLike } from './gamepad';
+export {
+  hasEditableFocus,
+  hasInteractiveFocus,
+  hasOpenDialog,
+  isEditableElement,
+  isGlobalShortcutBlocked,
+  isInteractiveElement,
+} from './focusGuard';
 export { useDirectionalInput } from './useDirectionalInput';
 export type { DirectionalInputOptions } from './useDirectionalInput';
 export { useChoiceInput } from './useChoiceInput';
@@ -21,5 +30,9 @@ export { useHoldToExitInput } from './useHoldToExitInput';
 export type { HoldToExitInputCallbacks, HoldToExitInputOptions } from './useHoldToExitInput';
 export { moveSelection, useArraySelectInput } from './useArraySelectInput';
 export type { ArraySelectInputOptions } from './useArraySelectInput';
-export { normalizeDirection, useContinuousDirection } from './useContinuousDirection';
+export {
+  clampDirectionVector,
+  normalizeDirection,
+  useContinuousDirection,
+} from './useContinuousDirection';
 export type { ContinuousDirection, ContinuousDirectionOptions } from './useContinuousDirection';

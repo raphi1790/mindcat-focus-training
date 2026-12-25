@@ -38,14 +38,14 @@ function ItemSetCard({
     <div
       data-testid={`number-side-${sideId}`}
       data-count={side.count}
-      className={`relative w-44 h-44 sm:w-48 sm:h-48 rounded-2xl border-4 shadow-sm transition-colors ${style}`}
+      className={`relative w-44 h-44 sm:w-56 sm:h-56 lg:w-64 lg:h-64 rounded-2xl border-4 shadow-sm transition-colors ${style}`}
     >
       {side.positions.map((pos, i) => (
         <span
           key={i}
           aria-hidden="true"
           style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
-          className="absolute -translate-x-1/2 -translate-y-1/2 text-2xl leading-none select-none"
+          className="absolute -translate-x-1/2 -translate-y-1/2 text-2xl sm:text-3xl lg:text-4xl leading-none select-none"
         >
           ⭐
         </span>
@@ -128,14 +128,14 @@ export default function NumberExercise({ seed, onComplete, onCancel, initialStat
         <div key={trialId} className="flex flex-col items-center animate-pop">
           <div
             data-testid="number-target"
-            className="mb-8 w-24 h-24 rounded-2xl bg-amber-100 border-4 border-amber-300 flex items-center justify-center text-6xl font-bold text-amber-800 shadow-sm"
+            className="mb-6 lg:mb-8 w-24 h-24 sm:w-28 sm:h-28 lg:w-32 lg:h-32 rounded-2xl bg-amber-100 border-4 border-amber-300 flex items-center justify-center text-6xl sm:text-7xl lg:text-8xl font-bold text-amber-800 shadow-sm"
           >
             {trial.target}
           </div>
 
-          <div className="flex gap-10 items-center">
+          <div className="flex gap-6 sm:gap-10 lg:gap-14 items-center">
             <ItemSetCard side={trial.left} sideId="L" highlight={highlightFor('L')} />
-            <div className="text-2xl text-slate-400 font-light">oder</div>
+            <div className="text-2xl lg:text-3xl text-slate-400 font-light">oder</div>
             <ItemSetCard side={trial.right} sideId="R" highlight={highlightFor('R')} />
           </div>
         </div>

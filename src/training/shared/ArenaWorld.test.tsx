@@ -96,4 +96,17 @@ describe('ArenaWorld', () => {
     rerender(<ArenaWorld {...baseProps({ catPos: { x: 10, y: 10 } })} />);
     expect(playSpy).toHaveBeenCalledTimes(2);
   });
+
+  it('skaliert die Arena viewport-responsiv bis max. 920 px und vergrößert das Katzen-Icon auf Desktop', () => {
+    const { getByTestId } = render(<ArenaWorld {...baseProps()} />);
+    const surface = getByTestId('arena-surface');
+    const cat = getByTestId('arena-cat');
+
+    expect(surface.className).toContain('w-[min(92vw,calc(100dvh-10.5rem))]');
+    expect(surface.className).toContain('max-w-[920px]');
+    expect(surface.className).toContain('min-w-[320px]');
+    expect(surface.className).toContain('aspect-square');
+    expect(surface.className).not.toContain('max-w-[600px]');
+    expect(cat.className).toContain('lg:text-5xl');
+  });
 });

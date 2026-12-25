@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveDirection, useDirectionalInput } from './useDirectionalInput';
 
@@ -59,6 +59,7 @@ describe('useDirectionalInput — Blur & Visibility-Reset', () => {
   });
 
   afterEach(() => {
+    cleanup();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -107,5 +108,43 @@ describe('useDirectionalInput — Blur & Visibility-Reset', () => {
       flushRaf(800);
     });
     expect(onMove).toHaveBeenCalledTimes(1);
+  });
+
+  it('ruft bei enabled=false kein preventDefault auf Pfeiltasten auf', () => {
+    const onMove = vi.fn();
+    renderHook(() => useDirectionalInput(onMove, { enabled: false }));
+
+    const ev = new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true });
+    act(() => {
+      window.dispatchEvent(ev);
+      flushRaf(300);
+    });
+
+    expect(ev.defaultPrevented).toBe(false);
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it('ignoriert Arcade-Buttons 0–3 mit ignoreActionButtons=true', () => {
+    const onMove = vi.fn();
+    let currentPad = {
+      axes: [0, 0],
+      buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: i === 0 })),
+    } as unknown as Gamepad;
+    Object.defineProperty(navigator, 'getGamepads', {
+      value: () => [currentPad],
+      configurable: true,
+      writable: true,
+    });
+
+    renderHook(() => useDirectionalInput(onMove, { ignoreActionButtons: true }));
+    act(() => flushRaf(1000));
+    expect(onMove).not.toHaveBeenCalled();
+
+    currentPad = {
+      axes: [0, 0],
+      buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: i === 15 })),
+    } as unknown as Gamepad;
+    act(() => flushRaf(1300));
+    expect(onMove).toHaveBeenCalledWith({ dx: 1, dy: 0 });
   });
 });
