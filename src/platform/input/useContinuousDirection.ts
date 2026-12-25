@@ -6,7 +6,7 @@
  * jederzeit lesbaren Richtungs-Ref für die `requestAnimationFrame`-Schleife.
  */
 import { useEffect, useRef, type RefObject } from 'react';
-import { connectedGamepads, directionFromGamepad } from './gamepad';
+import { connectedGamepads, directionVectorFromGamepad } from './gamepad';
 
 export interface ContinuousDirection {
   dx: number;
@@ -46,6 +46,17 @@ export function normalizeDirection(dx: number, dy: number): ContinuousDirection 
   return { dx: sx, dy: sy };
 }
 
+/** Begrenzt einen kontinuierlichen Vektor auf Länge <= 1 ohne kleine Ausschläge hochzuskalieren. */
+export function clampDirectionVector(dx: number, dy: number): ContinuousDirection {
+  const cleanDx = dx === 0 ? 0 : dx;
+  const cleanDy = dy === 0 ? 0 : dy;
+  const mag = Math.hypot(cleanDx, cleanDy);
+  if (mag > 1) {
+    return { dx: cleanDx / mag, dy: cleanDy / mag };
+  }
+  return { dx: cleanDx, dy: cleanDy };
+}
+
 function directionFromKeys(pressed: ReadonlySet<string>): ContinuousDirection {
   const up = pressed.has('arrowup') || pressed.has('w');
   const down = pressed.has('arrowdown') || pressed.has('s');
@@ -78,12 +89,21 @@ export function useContinuousDirection(
 
     const updateFromInputs = () => {
       let { dx, dy } = directionFromKeys(pressed);
+      let usedGamepadVector = false;
       for (const gp of connectedGamepads()) {
-        const gpDir = directionFromGamepad(gp);
-        if (gpDir.dx !== 0) dx = gpDir.dx;
-        if (gpDir.dy !== 0) dy = gpDir.dy;
+        const gpDir = directionVectorFromGamepad(gp);
+        if (gpDir.dx !== 0) {
+          dx = gpDir.dx;
+          usedGamepadVector = true;
+        }
+        if (gpDir.dy !== 0) {
+          dy = gpDir.dy;
+          usedGamepadVector = true;
+        }
       }
-      dirRef.current = normalizeDirection(dx, dy);
+      dirRef.current = usedGamepadVector
+        ? clampDirectionVector(dx, dy)
+        : normalizeDirection(dx, dy);
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {

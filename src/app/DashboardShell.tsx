@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useChildContext } from '../children/ChildContext';
 import { useChildrenProgress } from '../children/useChildrenProgress';
@@ -14,6 +14,9 @@ import TrainingPlanTab from './TrainingPlanTab';
 import { useStandaloneSession } from './useStandaloneSession';
 
 type ModuleView = 'DASHBOARD' | ActiveModuleView;
+
+/** Kurzes Sperrfenster nach Rückkehr aus einem Modul, damit ein noch gedrückter Button keinen Neustart auslöst. */
+export const POST_RETURN_CONFIRM_DEBOUNCE_MS = 350;
 
 const TAB_HEADINGS: Record<DashboardTab, string> = {
   TRAINING_PLAN: 'Trainings-Programm',
@@ -41,6 +44,14 @@ export default function DashboardShell() {
   const [view, setView] = useState<ModuleView>('DASHBOARD');
   const [activeTab, setActiveTab] = useState<DashboardTab>('TRAINING_PLAN');
   const [assessmentPhase, setAssessmentPhase] = useState<AssessmentPhase>('interim');
+  const [confirmBlocked, setConfirmBlocked] = useState(false);
+  const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (cooldownTimerRef.current !== null) clearTimeout(cooldownTimerRef.current);
+    };
+  }, []);
 
   const childId = activeChild?.id ?? null;
   const childIds = useMemo(() => (childId ? [childId] : []), [childId]);
@@ -63,6 +74,12 @@ export default function DashboardShell() {
   const handleEnterStandalone = useCallback(() => setView('STANDALONE_EXERCISE'), []);
   const handleExitToDashboard = useCallback(() => {
     refreshProgress();
+    setConfirmBlocked(true);
+    if (cooldownTimerRef.current !== null) clearTimeout(cooldownTimerRef.current);
+    cooldownTimerRef.current = setTimeout(() => {
+      cooldownTimerRef.current = null;
+      setConfirmBlocked(false);
+    }, POST_RETURN_CONFIRM_DEBOUNCE_MS);
     setView('DASHBOARD');
   }, [refreshProgress]);
 
@@ -137,6 +154,7 @@ export default function DashboardShell() {
             child={activeChild}
             childProgress={childProgress}
             exerciseSet={exerciseSet}
+            confirmEnabled={!confirmBlocked}
             onStartSession={handleStartSession}
           />
         )}
@@ -145,6 +163,7 @@ export default function DashboardShell() {
             child={activeChild}
             exerciseSet={exerciseSet}
             startError={standalone.startError}
+            confirmEnabled={!confirmBlocked}
             onStartInterimAnt={() => {
               if (studyMode) return;
               setAssessmentPhase('interim');

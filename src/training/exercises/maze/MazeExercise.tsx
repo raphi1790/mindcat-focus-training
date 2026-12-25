@@ -76,8 +76,11 @@ export default function MazeExercise({
       }
 
       // Nur bei echtem Festlaufen gegen eine Wand (nicht beim freien Korridor-Sliding)
-      // gedrosselt einen Bump-Impuls + rawEvent erfassen.
-      if (step > 0 && moved < step * 0.25) {
+      // gedrosselt einen Bump-Impuls + rawEvent erfassen. Relativ zur tatsächlichen
+      // Soll-Bewegung (`intended`), damit feine Analog-Stick-Ausschläge keinen
+      // falschen Wandtreffer melden.
+      const intended = Math.hypot(delta.x, delta.y);
+      if (intended > 0 && moved < intended * 0.25) {
         const ts = now();
         if (ts - lastBumpRef.current >= BUMP_COOLDOWN_MS) {
           lastBumpRef.current = ts;
