@@ -1,4 +1,5 @@
 import type { ExerciseLevelOverview } from '../exerciseLevelStatus';
+import { EXERCISE_CATALOG, NETWORK_META } from '../../training/catalog';
 import DataTable from './DataTable';
 
 interface ExerciseLevelGridProps {
@@ -43,6 +44,8 @@ export default function ExerciseLevelGrid({ overview }: ExerciseLevelGridProps) 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {exercises.map((item) => {
             const percent = Math.min(100, Math.round((item.highestLevel / item.maxLevel) * 100));
+            const catalogEntry = EXERCISE_CATALOG[item.exerciseId];
+            const networkMeta = NETWORK_META[catalogEntry.network];
 
             return (
               <div
@@ -57,7 +60,7 @@ export default function ExerciseLevelGrid({ overview }: ExerciseLevelGridProps) 
                         : 'border-slate-100 opacity-75'
                 }`}
               >
-                <div className="flex items-start justify-between gap-2 mb-2">
+                <div className="flex items-start justify-between gap-2 mb-1.5">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="text-xl shrink-0" aria-hidden="true">
                       {item.icon}
@@ -85,6 +88,18 @@ export default function ExerciseLevelGrid({ overview }: ExerciseLevelGridProps) 
                           ? `Level ${item.highestLevel}/${item.maxLevel}`
                           : 'Nicht gestartet'}
                   </span>
+                </div>
+
+                {/* Trainierter kognitiver Bereich */}
+                <div className="flex flex-col gap-1 mb-2">
+                  <span
+                    className={`self-start inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-bold ${networkMeta.toneClass}`}
+                  >
+                    {catalogEntry.networkBadge}
+                  </span>
+                  <p className="text-[11px] text-slate-500 leading-snug">
+                    {catalogEntry.cognitiveFunction}
+                  </p>
                 </div>
 
                 {/* Fortschrittsbalken */}
@@ -124,23 +139,35 @@ export default function ExerciseLevelGrid({ overview }: ExerciseLevelGridProps) 
 
       <DataTable
         caption="Erreichte Level pro Übung"
-        columns={['Übung', 'Erreichtes Level', 'Maximalstufe', 'Trials', 'Fehler/Misses', 'Status']}
-        rows={exercises.map((e) => [
-          `${e.icon} ${e.label}`,
-          e.highestLevel > 0 ? `Level ${e.highestLevel}` : '—',
-          `Level ${e.maxLevel}`,
-          e.totalTrials,
-          e.totalErrors + e.totalMissed,
-          e.activeCheckpoint
-            ? e.activeCheckpoint.sessionDay > 0
-              ? `In Bearbeitung (Tag ${e.activeCheckpoint.sessionDay})`
-              : 'In Bearbeitung (Einzelübung)'
-            : e.isCompletedMax
-              ? 'Maximalstufe erreicht'
-              : e.hasPlayed
-                ? 'Gespielt'
-                : 'Ausstehend',
-        ])}
+        columns={[
+          'Übung',
+          'Kognitiver Bereich',
+          'Erreichtes Level',
+          'Maximalstufe',
+          'Trials',
+          'Fehler/Misses',
+          'Status',
+        ]}
+        rows={exercises.map((e) => {
+          const entry = EXERCISE_CATALOG[e.exerciseId];
+          return [
+            `${e.icon} ${e.label}`,
+            `${entry.networkBadge} · ${entry.cognitiveFunction}`,
+            e.highestLevel > 0 ? `Level ${e.highestLevel}` : '—',
+            `Level ${e.maxLevel}`,
+            e.totalTrials,
+            e.totalErrors + e.totalMissed,
+            e.activeCheckpoint
+              ? e.activeCheckpoint.sessionDay > 0
+                ? `In Bearbeitung (Tag ${e.activeCheckpoint.sessionDay})`
+                : 'In Bearbeitung (Einzelübung)'
+              : e.isCompletedMax
+                ? 'Maximalstufe erreicht'
+                : e.hasPlayed
+                  ? 'Gespielt'
+                  : 'Ausstehend',
+          ];
+        })}
       />
     </div>
   );

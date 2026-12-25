@@ -172,8 +172,13 @@ describe('DashboardShell — Dual-Modus & Deutsche UI (Issue #71)', () => {
 
     render(<DashboardShell />);
 
-    // Einzeltests im Freien Modus verfügbar
+    // Trainingsplan zeigt Vorschau auf den anstehenden Trainingstag
+    expect(screen.getByText(/Vorschau auf Trainingstag 3 von 5/i)).toBeDefined();
+
+    // Einzeltests im Freien Modus verfügbar inkl. "Was tun?" & "Was bewirkt es?"
     fireEvent.click(screen.getByRole('button', { name: /Einzeltests/i }));
+    expect(screen.getAllByText('Was tun?').length).toBeGreaterThan(1);
+    expect(screen.getAllByText('Was bewirkt es?').length).toBeGreaterThan(1);
     const startButtons = screen.getAllByRole('button', { name: 'Starten' });
     expect(startButtons.length).toBeGreaterThan(1);
 

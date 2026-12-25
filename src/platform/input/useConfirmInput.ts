@@ -41,8 +41,8 @@ export interface ConfirmInputOptions {
   requireReleaseOnEnable?: boolean;
   /**
    * Überspringt Tastatur-Confirm (`Enter`/`Space`), wenn ein natives/ARIA-Bedienelement
-   * (z. B. `<button>`, `<a href>`, `[role="tab"]`) fokussiert ist, damit dessen eigene
-   * Aktivierung nicht abgefangen wird. Gamepad-Confirm bleibt weiterhin aktiv.
+   * (z. B. `<button>`, `<summary>`, `<a href>`, `[role="tab"]`) fokussiert ist, damit
+   * dessen eigene Aktivierung nicht abgefangen wird. Gamepad-Confirm bleibt weiterhin aktiv.
    */
   ignoreInteractiveElements?: boolean;
 }

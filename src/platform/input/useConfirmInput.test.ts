@@ -216,7 +216,7 @@ describe('useConfirmInput', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it('überspringt Tastatur-Confirm auf fokussierten Buttons/Links bei ignoreInteractiveElements=true, lässt Gamepad aktiv', () => {
+  it('überspringt Tastatur-Confirm auf fokussierten Buttons/Summary/Links bei ignoreInteractiveElements=true, lässt Gamepad aktiv', () => {
     const onConfirm = vi.fn();
     let currentPad = makePad([]);
     Object.defineProperty(navigator, 'getGamepads', {
@@ -228,13 +228,19 @@ describe('useConfirmInput', () => {
     renderHook(() => useConfirmInput(onConfirm, { ignoreInteractiveElements: true }));
 
     const btn = document.createElement('button');
-    document.body.appendChild(btn);
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    details.appendChild(summary);
+    document.body.append(btn, details);
     btn.focus();
     const enterEv = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    const summarySpaceEv = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
     act(() => {
       btn.dispatchEvent(enterEv);
+      summary.dispatchEvent(summarySpaceEv);
     });
     expect(enterEv.defaultPrevented).toBe(false);
+    expect(summarySpaceEv.defaultPrevented).toBe(false);
     expect(onConfirm).not.toHaveBeenCalled();
 
     // Gamepad bestätigt weiterhin
@@ -243,5 +249,6 @@ describe('useConfirmInput', () => {
     act(() => flushRaf(116));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     btn.remove();
+    details.remove();
   });
 });

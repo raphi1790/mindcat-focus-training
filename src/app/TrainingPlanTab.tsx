@@ -1,7 +1,13 @@
+import { useMemo } from 'react';
 import { isStudyMode, type ChildProgress } from '../data/progress';
 import type { Child, ExerciseId } from '../data/schema';
 import { useConfirmInput } from '../platform/input';
-import { EXERCISE_LABELS } from '../training/labels';
+import {
+  CHILD_ANT_CATALOG_ENTRY,
+  EXERCISE_CATALOG,
+  NETWORK_META,
+} from '../training/catalog';
+import { buildTrainingPlan } from '../training/scheduler';
 
 interface TrainingPlanTabProps {
   child: Child;
@@ -41,6 +47,11 @@ export default function TrainingPlanTab({
     childProgress.nextStep === 'done' ||
     blockedToday ||
     (isControl && childProgress.nextStep === 'training');
+
+  const trainingPlan = useMemo(() => buildTrainingPlan(child.ageGroup), [child.ageGroup]);
+  const nextStep = childProgress?.nextStep;
+  const nextDay = childProgress?.nextSessionDay ?? 1;
+  const upcomingExercises = nextStep === 'training' ? (trainingPlan[nextDay - 1] ?? []) : [];
 
   useConfirmInput(onStartSession, {
     enabled: !startDisabled && confirmEnabled,
@@ -97,7 +108,7 @@ export default function TrainingPlanTab({
             type="button"
             onClick={onStartSession}
             disabled={startDisabled}
-            className="bg-white text-purple-700 font-bold py-4 px-8 rounded-2xl hover:bg-purple-50 transition-colors text-xl shadow-md disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80"
+            className="bg-white text-purple-700 font-bold py-4 px-8 rounded-2xl hover:bg-purple-50 transition-colors text-xl shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80"
           >
             {startButtonLabel(childProgress)}
           </button>
@@ -108,6 +119,77 @@ export default function TrainingPlanTab({
           )}
         </div>
       </div>
+
+      {/* Vorschau des anstehenden Schritts (Test oder Trainingstag) */}
+      {(nextStep === 'baseline' || nextStep === 'post') && (
+        <section className="bg-white p-6 rounded-2xl shadow-sm border border-purple-100 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold text-slate-800 text-lg">
+              {CHILD_ANT_CATALOG_ENTRY.icon} Als Nächstes:{' '}
+              {nextStep === 'baseline' ? 'Eingangstest' : 'Abschlusstest'} (Child ANT)
+            </h3>
+            <span className="px-2.5 py-1 rounded-full border text-[11px] font-bold bg-indigo-50 text-indigo-700 border-indigo-200">
+              {CHILD_ANT_CATALOG_ENTRY.networkBadge}
+            </span>
+          </div>
+          <p className="text-sm text-slate-600">
+            <strong className="text-slate-700">Was wird mit den Fischen gemacht?</strong>{' '}
+            {CHILD_ANT_CATALOG_ENTRY.childTask}
+          </p>
+          <p className="text-sm text-slate-600">
+            <strong className="text-slate-700">Was wird gemessen?</strong>{' '}
+            {CHILD_ANT_CATALOG_ENTRY.scienceSummary}
+          </p>
+          <p className="text-xs text-slate-500">{CHILD_ANT_CATALOG_ENTRY.assessmentNote}</p>
+        </section>
+      )}
+
+      {!isControl && upcomingExercises.length > 0 && (
+        <section className="bg-white p-6 rounded-2xl shadow-sm border border-purple-100 space-y-4">
+          <div>
+            <h3 className="font-bold text-slate-800 text-lg">
+              Vorschau auf Trainingstag {nextDay} von 5
+            </h3>
+            <p className="text-sm text-slate-500 mt-0.5">
+              Diese Kernübungen starten zuerst; danach rotiert die App durch das Übungsset, bis
+              das Sitzungs-Zeitbudget (~35 Min.) erreicht ist.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {upcomingExercises.map((id) => {
+              const entry = EXERCISE_CATALOG[id];
+              const networkMeta = NETWORK_META[entry.network];
+              return (
+                <div
+                  key={id}
+                  className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 font-bold text-slate-800">
+                      <span className="text-2xl" aria-hidden="true">
+                        {entry.icon}
+                      </span>
+                      <span>{entry.label}</span>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full border text-[11px] font-bold shrink-0 ${networkMeta.toneClass}`}
+                    >
+                      {entry.networkBadge}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600">
+                    <strong className="text-slate-700">Was tun?</strong> {entry.childTask}
+                  </p>
+                  <p className="text-xs text-slate-600">
+                    <strong className="text-slate-700">Trainingsziel:</strong>{' '}
+                    {entry.cognitiveFunction} — {entry.scienceSummary}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {isControl ? (
         <div className="bg-amber-50 border border-amber-200 p-6 rounded-2xl text-amber-900 text-sm">
@@ -123,13 +205,31 @@ export default function TrainingPlanTab({
           <h3 className="font-bold text-slate-700 mb-3">
             Übungsset für Altersgruppe {child.ageGroup}
           </h3>
-          <ul className="grid grid-cols-2 gap-2 text-sm text-slate-600">
-            {exerciseSet.map((id) => (
-              <li key={id} className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />
-                {EXERCISE_LABELS[id]}
-              </li>
-            ))}
+          <ul className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm text-slate-600">
+            {exerciseSet.map((id) => {
+              const entry = EXERCISE_CATALOG[id];
+              const networkMeta = NETWORK_META[entry.network];
+              return (
+                <li
+                  key={id}
+                  className="flex flex-col gap-1 rounded-xl border border-slate-100 bg-slate-50/50 p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 font-semibold text-slate-700">
+                      <span aria-hidden="true">{entry.icon}</span>
+                      {entry.label}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${networkMeta.toneClass}`}
+                    >
+                      {entry.networkBadge}
+                    </span>
+                  </div>
+                  <span className="text-xs text-slate-500">{entry.cognitiveFunction}</span>
+                  <span className="text-xs text-slate-600">{entry.childTask}</span>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
