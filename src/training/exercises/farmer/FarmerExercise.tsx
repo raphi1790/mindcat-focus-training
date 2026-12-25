@@ -179,7 +179,7 @@ export default function FarmerExercise({ seed, onComplete, onCancel, initialStat
         data-testid="farmer-circle"
         data-phase={phase}
         data-displayed={displayedKind ?? 'blank'}
-        className={`w-56 h-56 rounded-full border-4 shadow-sm flex items-center justify-center text-9xl transition-colors ${circle}`}
+        className={`w-56 h-56 sm:w-64 sm:h-64 lg:w-72 lg:h-72 rounded-full border-4 shadow-sm flex items-center justify-center text-8xl sm:text-9xl lg:text-[9.5rem] transition-colors ${circle}`}
       >
         {/* Kein Morph-Juice: Schaf und Wolf erscheinen/wechseln neutral; im ISI leer. */}
         {displayedKind === 'sheep' ? '🐑' : displayedKind === 'wolf' ? '🐺' : null}

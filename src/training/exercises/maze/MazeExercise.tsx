@@ -139,7 +139,7 @@ export default function MazeExercise({
         ))}
         <div
           data-testid="maze-goal"
-          className="absolute flex items-center justify-center rounded-lg bg-[radial-gradient(circle_at_35%_35%,#66ce6a,#3f9e44)] animate-pulse-soft text-2xl sm:text-3xl"
+          className="absolute flex items-center justify-center rounded-lg bg-[radial-gradient(circle_at_35%_35%,#66ce6a,#3f9e44)] animate-pulse-soft text-2xl sm:text-3xl lg:text-4xl"
           style={{
             left: `${layout.goalPos.x}%`,
             top: `${layout.goalPos.y}%`,
