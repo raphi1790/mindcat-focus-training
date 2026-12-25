@@ -11,5 +11,7 @@ export default defineConfig({
     include: ['src/validation/e2eLifecycle.test.ts'],
     // Emulator-Zustand wird geteilt → serielle Ausführung der Testdateien.
     fileParallelism: false,
+    // Vollständiger 5-Tage-Lebenszyklus inkl. rawEvents & Pfad-Payloads im Firestore-Emulator.
+    testTimeout: 30_000,
   },
 });
