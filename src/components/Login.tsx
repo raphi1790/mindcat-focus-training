@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import StudyInfoPage from '../study/StudyInfoPage';
 
 const INVALID_CREDENTIALS_MESSAGE =
   'E-Mail oder Passwort ist ungültig. Bitte prüfe deine Eingaben.';
@@ -44,6 +45,7 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showStudyInfo, setShowStudyInfo] = useState(false);
 
   const handleEmailLogin = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
@@ -70,14 +72,34 @@ export default function Login() {
     }
   };
 
+  if (showStudyInfo) {
+    return (
+      <StudyInfoPage
+        onBack={() => setShowStudyInfo(false)}
+        backLabel="Zurück zur Anmeldung"
+      />
+    );
+  }
+
   return (
-    <div className="flex h-screen w-full items-center justify-center bg-slate-50">
-      <div className="w-full max-w-md bg-white p-10 rounded-3xl shadow-xl border border-slate-100">
-        <div className="flex items-center justify-center gap-3 mb-8">
-          <span className="text-4xl">🧠</span>
+    <div className="flex min-h-screen w-full items-center justify-center bg-slate-50 p-4 sm:p-6">
+      <div className="w-full max-w-md bg-white p-8 sm:p-10 rounded-3xl shadow-xl border border-slate-100">
+        <div className="flex items-center justify-center gap-3 mb-4">
+          <span className="text-4xl" aria-hidden="true">🧠</span>
           <h1 className="text-3xl font-bold text-slate-800">Mindcat</h1>
         </div>
-        <h2 className="text-xl font-medium text-center text-slate-600 mb-8">
+        <p className="text-center text-sm text-slate-600 leading-relaxed mb-5">
+          Spielerisches Aufmerksamkeitstraining für 4- und 6-Jährige nach Rueda et al. (2005) —
+          mit standardisiertem Child ANT und kindgerechten Trainingsübungen.
+        </p>
+        <button
+          type="button"
+          onClick={() => setShowStudyInfo(true)}
+          className="w-full mb-7 rounded-xl border border-purple-200 bg-purple-50 px-4 py-3 text-sm font-bold text-purple-700 hover:bg-purple-100 transition-colors focus:outline-none focus:ring-2 focus:ring-purple-500"
+        >
+          📖 Über die Studie &amp; das Training erfahren
+        </button>
+        <h2 className="text-xl font-medium text-center text-slate-600 mb-6">
           Betreuer Login
         </h2>
 

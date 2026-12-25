@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { isStudyMode, type ChildProgress } from '../data/progress';
 import type { Child, ExerciseId } from '../data/schema';
+import { useConfirmInput } from '../platform/input';
 import {
   CHILD_ANT_CATALOG_ENTRY,
   EXERCISE_CATALOG,
@@ -12,6 +13,7 @@ interface TrainingPlanTabProps {
   child: Child;
   childProgress?: ChildProgress;
   exerciseSet: readonly ExerciseId[];
+  confirmEnabled?: boolean;
   onStartSession: () => void;
 }
 
@@ -34,6 +36,7 @@ export default function TrainingPlanTab({
   child,
   childProgress,
   exerciseSet,
+  confirmEnabled = true,
   onStartSession,
 }: TrainingPlanTabProps) {
   const isControl = child.studyGroup === 'control';
@@ -49,6 +52,13 @@ export default function TrainingPlanTab({
   const nextStep = childProgress?.nextStep;
   const nextDay = childProgress?.nextSessionDay ?? 1;
   const upcomingExercises = nextStep === 'training' ? (trainingPlan[nextDay - 1] ?? []) : [];
+
+  useConfirmInput(onStartSession, {
+    enabled: !startDisabled && confirmEnabled,
+    ignoreWhenDialogOpen: true,
+    requireReleaseOnEnable: true,
+    ignoreInteractiveElements: true,
+  });
 
   const modeBadge =
     child.studyGroup === 'trained'
@@ -93,14 +103,20 @@ export default function TrainingPlanTab({
           </div>
         )}
 
-        <div className="flex gap-4 items-center">
+        <div className="flex flex-wrap gap-4 items-center">
           <button
+            type="button"
             onClick={onStartSession}
             disabled={startDisabled}
-            className="bg-white text-purple-700 font-bold py-4 px-8 rounded-2xl hover:bg-purple-50 transition-colors text-xl shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            className="bg-white text-purple-700 font-bold py-4 px-8 rounded-2xl hover:bg-purple-50 transition-colors text-xl shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80"
           >
             {startButtonLabel(childProgress)}
           </button>
+          {!startDisabled && (
+            <span className="text-sm font-medium text-purple-100/90">
+              ⏎ / Leertaste / Arcade-Button zum Starten
+            </span>
+          )}
         </div>
       </div>
 

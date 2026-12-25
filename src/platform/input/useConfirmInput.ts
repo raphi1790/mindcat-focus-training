@@ -9,6 +9,14 @@
  */
 import { useEffect, useRef } from 'react';
 import {
+  hasEditableFocus,
+  hasInteractiveFocus,
+  hasOpenDialog,
+  isEditableElement,
+  isGlobalShortcutBlocked,
+  isInteractiveElement,
+} from './focusGuard';
+import {
   EXIT_COMBO_GUARD_MS,
   confirmPressedFromGamepad,
   connectedGamepads,
@@ -19,10 +27,24 @@ import {
 export interface ConfirmInputOptions {
   /** Eingabe aktiv? */
   enabled?: boolean;
-  /** Muss ein beim Mount bereits gedrückter Arcade-Button erst losgelassen werden? Default: `false`. */
-  requireReleaseOnMount?: boolean;
-  /** Tastatur-Events auf interaktiven Elementen (Button, Summary, Link, Formularfeld) ignorieren? Default: `false`. */
-  ignoreInteractiveTargets?: boolean;
+  /**
+   * Blockiert Confirm-Shortcuts (Tastatur & Gamepad), solange ein Modal-Dialog
+   * (`role="dialog"` / `role="alertdialog"`) geöffnet ist. Default `false`,
+   * damit bestehende Dialog-Komponenten (z. B. `ExerciseCompletionModal`) weiterarbeiten.
+   */
+  ignoreWhenDialogOpen?: boolean;
+  /**
+   * Fordert beim Mount bzw. beim erneuten Aktivieren (`enabled: false → true`),
+   * dass ein bereits gedrückt gehaltener Gamepad-Button zuerst losgelassen wird,
+   * bevor ein Confirm ausgelöst werden kann (verhindert versehentlichen Neustart).
+   */
+  requireReleaseOnEnable?: boolean;
+  /**
+   * Überspringt Tastatur-Confirm (`Enter`/`Space`), wenn ein natives/ARIA-Bedienelement
+   * (z. B. `<button>`, `<summary>`, `<a href>`, `[role="tab"]`) fokussiert ist, damit
+   * dessen eigene Aktivierung nicht abgefangen wird. Gamepad-Confirm bleibt weiterhin aktiv.
+   */
+  ignoreInteractiveElements?: boolean;
 }
 
 function readGamepadConfirm(): {
@@ -46,27 +68,32 @@ export function useConfirmInput(
   onConfirm: () => void,
   {
     enabled = true,
-    requireReleaseOnMount = false,
-    ignoreInteractiveTargets = false,
+    ignoreWhenDialogOpen = false,
+    requireReleaseOnEnable = false,
+    ignoreInteractiveElements = false,
   }: ConfirmInputOptions = {},
 ): void {
   const enabledRef = useRef(enabled);
   const onConfirmRef = useRef(onConfirm);
-  const requireReleaseOnMountRef = useRef(requireReleaseOnMount);
-  const ignoreInteractiveTargetsRef = useRef(ignoreInteractiveTargets);
+  const ignoreDialogsRef = useRef(ignoreWhenDialogOpen);
+  const requireReleaseRef = useRef(requireReleaseOnEnable);
+  const ignoreInteractiveRef = useRef(ignoreInteractiveElements);
+  const waitForReleaseRef = useRef(requireReleaseOnEnable);
   const wasPressed = useRef(false);
   const pendingSinceRef = useRef<number | null>(null);
 
   useEffect(() => {
-    requireReleaseOnMountRef.current = requireReleaseOnMount;
-    ignoreInteractiveTargetsRef.current = ignoreInteractiveTargets;
-  }, [requireReleaseOnMount, ignoreInteractiveTargets]);
+    ignoreDialogsRef.current = ignoreWhenDialogOpen;
+    requireReleaseRef.current = requireReleaseOnEnable;
+    ignoreInteractiveRef.current = ignoreInteractiveElements;
+  }, [ignoreWhenDialogOpen, requireReleaseOnEnable, ignoreInteractiveElements]);
 
   useEffect(() => {
     enabledRef.current = enabled;
     if (!enabled) {
       wasPressed.current = false;
       pendingSinceRef.current = null;
+      waitForReleaseRef.current = requireReleaseRef.current;
     }
   }, [enabled]);
 
@@ -75,16 +102,13 @@ export function useConfirmInput(
   }, [onConfirm]);
 
   useEffect(() => {
-    if (requireReleaseOnMountRef.current) {
-      wasPressed.current = readGamepadConfirm().isPressed;
-    }
-
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!enabledRef.current || e.repeat) return;
+      if (isEditableElement(e.target) || hasEditableFocus()) return;
+      if (ignoreDialogsRef.current && hasOpenDialog()) return;
       if (
-        ignoreInteractiveTargetsRef.current &&
-        e.target instanceof Element &&
-        e.target.closest('button, summary, a, input, textarea, select') !== null
+        ignoreInteractiveRef.current &&
+        (isInteractiveElement(e.target) || hasInteractiveFocus())
       ) {
         return;
       }
@@ -111,8 +135,18 @@ export function useConfirmInput(
         return;
       }
 
-      if (exitLatched) {
-        if (!isPressed) exitLatched = false;
+      if (exitLatched || waitForReleaseRef.current) {
+        if (!isPressed) {
+          exitLatched = false;
+          waitForReleaseRef.current = false;
+        }
+        wasPressed.current = isPressed;
+        rafId = requestAnimationFrame(poll);
+        return;
+      }
+
+      if (isGlobalShortcutBlocked(null, ignoreDialogsRef.current)) {
+        pendingSinceRef.current = null;
         wasPressed.current = isPressed;
         rafId = requestAnimationFrame(poll);
         return;

@@ -20,6 +20,7 @@ Um wissenschaftlich belastbare, reproduzierbare und vergleichbare Daten zu erheb
   * Cues: none, center, double, spatial.
   * Flanker: neutral, congruent, incongruent.
   * Blöcke: 1 Übungsblock (24 Trials mit Feedback) + 3 Testblöcke (je 48 = 144 Trials ohne Per-Trial-Feedback).
+* **Geometrie & Exzentrizität (`ANT_GEOMETRY`)**: Bei ~55–60 cm Sitzabstand auf Standard-Desktop-Displays (~96–110 CSS ppi) werden die 5 Fische (`96 × 64 px`, `8 px` Lücke, Reihenbreite `512 px`) mit `±76 px` Zentrum-zu-Zentrum-Abstand zur Fixation (`+`) dargestellt (Verhältnis `76 / 512 ≈ 0.148`, angenähert an Rueda 2004: `1.0° / 8.84° ≈ 0.113`). Spatial-Cue (`*`) und Ziel-Fischreihe teilen exakt dasselbe vertikale Zentrum.
 * **Timing & Präzision**:
   * Fixation: 400–1600 ms variabel. Cue: 150 ms. Post-Cue-Fixation: 450 ms (Cue-Target-SOA: 600 ms, Paint-synchronisiert via `nextPaint` + `deadlineAfter`).
   * Target-Antwortfenster (`targetMaxMs`) & Gesamt-Trial-Dauer (`totalTrialMs`) kohorten-spezifisch (`getAntConfigForAge`):

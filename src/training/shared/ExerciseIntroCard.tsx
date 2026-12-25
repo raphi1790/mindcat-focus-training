@@ -33,7 +33,7 @@ export function ExerciseIntroCard({
   const entry = EXERCISE_CATALOG[exerciseId];
   const networkMeta = NETWORK_META[entry.network];
 
-  useConfirmInput(onStart, { requireReleaseOnMount: true, ignoreInteractiveTargets: true });
+  useConfirmInput(onStart, { requireReleaseOnEnable: true, ignoreInteractiveElements: true });
 
   return (
     <TrainingBackdrop>

@@ -204,9 +204,9 @@ export default function AnticipationExercise({
         className="absolute inset-x-0 bottom-0 bg-amber-100/95 border-t-4 border-amber-300/80 pointer-events-none flex items-start justify-around pt-1"
         style={{ height: `${100 - SHORE_TOP_Y}%` }}
       >
-        <span className="text-sm sm:text-base opacity-35 select-none">🌊</span>
-        <span className="text-sm sm:text-base opacity-35 select-none">🌊</span>
-        <span className="text-sm sm:text-base opacity-35 select-none">🌊</span>
+        <span className="text-sm sm:text-base lg:text-xl opacity-35 select-none">🌊</span>
+        <span className="text-sm sm:text-base lg:text-xl opacity-35 select-none">🌊</span>
+        <span className="text-sm sm:text-base lg:text-xl opacity-35 select-none">🌊</span>
       </div>
 
       {/* Teich-Abdeckung in der Unsichtbar-Variante (ab ~35% bis zum Ufer) */}
@@ -220,9 +220,9 @@ export default function AnticipationExercise({
             bottom: `${100 - SHORE_TOP_Y}%`,
           }}
         >
-          <span className="text-xl sm:text-2xl opacity-75 select-none">🌿</span>
-          <span className="text-xl sm:text-2xl opacity-75 select-none">🪷</span>
-          <span className="text-xl sm:text-2xl opacity-75 select-none">🌿</span>
+          <span className="text-xl sm:text-2xl lg:text-3xl opacity-75 select-none">🌿</span>
+          <span className="text-xl sm:text-2xl lg:text-3xl opacity-75 select-none">🪷</span>
+          <span className="text-xl sm:text-2xl lg:text-3xl opacity-75 select-none">🌿</span>
         </div>
       )}
 
@@ -231,7 +231,7 @@ export default function AnticipationExercise({
         <span
           data-testid="duck-submerged-cue"
           aria-hidden
-          className="absolute text-base sm:text-lg opacity-80 animate-pulse z-20 pointer-events-none"
+          className="absolute text-base sm:text-lg lg:text-2xl opacity-80 animate-pulse z-20 pointer-events-none"
           style={{
             left: `${divePos.x}%`,
             top: `${divePos.y}%`,
@@ -262,7 +262,7 @@ export default function AnticipationExercise({
       {duckVisible && (
         <span
           data-testid="anticipation-duck"
-          className={`absolute z-20 text-2xl sm:text-4xl leading-none pointer-events-none ${
+          className={`absolute z-20 text-2xl sm:text-4xl lg:text-5xl leading-none pointer-events-none ${
             phase === 'catchable' ? 'animate-pop' : 'animate-float-slow'
           }`}
           style={{

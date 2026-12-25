@@ -1,5 +1,13 @@
+import { useCallback, useState } from 'react';
+import { moveGridFocus } from '../children/gridNav';
 import { isStudyMode } from '../data/progress';
 import type { Child, ExerciseId } from '../data/schema';
+import {
+  isInteractiveElement,
+  useConfirmInput,
+  useDirectionalInput,
+  type Direction,
+} from '../platform/input';
 import {
   CHILD_ANT_CATALOG_ENTRY,
   EXERCISE_CATALOG,
@@ -7,10 +15,13 @@ import {
   formatProgressionSummary,
 } from '../training/catalog';
 
+const GRID_COLUMNS = 3;
+
 interface StandaloneTestsTabProps {
   child: Child;
   exerciseSet: readonly ExerciseId[];
   startError: string | null;
+  confirmEnabled?: boolean;
   onStartInterimAnt: () => void;
   onStartExercise: (id: ExerciseId) => void;
 }
@@ -19,10 +30,58 @@ export default function StandaloneTestsTab({
   child,
   exerciseSet,
   startError,
+  confirmEnabled = true,
   onStartInterimAnt,
   onStartExercise,
 }: StandaloneTestsTabProps) {
-  if (isStudyMode(child.studyGroup)) {
+  const studyMode = isStudyMode(child.studyGroup);
+  const totalItems = 1 + exerciseSet.length;
+  const [focusedIndex, setFocusedIndex] = useState(0);
+  const clampedFocusedIndex = Math.min(focusedIndex, totalItems - 1);
+
+  const handleMove = useCallback(
+    (direction: Direction) => {
+      // Fokus auf Sidebar- oder Kachel-Button lösen, damit nachfolgendes Enter
+      // die per Pfeiltasten/Joystick markierte Kachel startet statt den alten Button.
+      if (
+        typeof document !== 'undefined' &&
+        document.activeElement instanceof HTMLElement &&
+        isInteractiveElement(document.activeElement)
+      ) {
+        document.activeElement.blur();
+      }
+      setFocusedIndex((current) => {
+        const clamped = Math.min(current, totalItems - 1);
+        return moveGridFocus(clamped, direction, totalItems, GRID_COLUMNS);
+      });
+    },
+    [totalItems],
+  );
+
+  const handleConfirm = useCallback(() => {
+    if (studyMode) return;
+    if (clampedFocusedIndex === 0) {
+      onStartInterimAnt();
+      return;
+    }
+    const exerciseId = exerciseSet[clampedFocusedIndex - 1];
+    if (exerciseId) onStartExercise(exerciseId);
+  }, [studyMode, clampedFocusedIndex, exerciseSet, onStartInterimAnt, onStartExercise]);
+
+  useDirectionalInput(handleMove, {
+    enabled: !studyMode,
+    ignoreWhenDialogOpen: true,
+    ignoreActionButtons: true,
+  });
+
+  useConfirmInput(handleConfirm, {
+    enabled: !studyMode && confirmEnabled,
+    ignoreWhenDialogOpen: true,
+    requireReleaseOnEnable: true,
+    ignoreInteractiveElements: true,
+  });
+
+  if (studyMode) {
     const groupLabel =
       child.studyGroup === 'control' ? 'Studie — Kontrollgruppe' : 'Studie — Trainingsgruppe';
     return (
@@ -60,9 +119,21 @@ export default function StandaloneTestsTab({
         </div>
       )}
 
+      <p className="text-sm text-slate-500 font-medium">
+        Mit Pfeiltasten oder Joystick auswählen, mit Enter, Leertaste oder Arcade-Button starten.
+      </p>
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {/* Child ANT (sachliche Beschreibung ohne verspielte Overlays im Test) */}
-        <article className="bg-white p-7 rounded-2xl shadow-sm border border-purple-100 flex flex-col">
+        <article
+          data-focused={clampedFocusedIndex === 0 ? 'true' : undefined}
+          onMouseEnter={() => setFocusedIndex(0)}
+          className={`bg-white p-7 rounded-2xl shadow-sm border flex flex-col transition-all ${
+            clampedFocusedIndex === 0
+              ? 'border-purple-500 ring-4 ring-purple-500 ring-offset-2 shadow-lg'
+              : 'border-purple-100 hover:border-purple-200'
+          }`}
+        >
           <div className="flex items-start justify-between gap-2 mb-3">
             <span className="text-4xl" aria-hidden="true">
               {CHILD_ANT_CATALOG_ENTRY.icon}
@@ -105,6 +176,7 @@ export default function StandaloneTestsTab({
 
           <button
             type="button"
+            onFocus={() => setFocusedIndex(0)}
             onClick={onStartInterimAnt}
             className="w-full bg-purple-600 text-white font-bold py-3 rounded-xl hover:bg-purple-700 transition-colors cursor-pointer"
           >
@@ -113,14 +185,22 @@ export default function StandaloneTestsTab({
         </article>
 
         {/* Alle altersgerechten Rueda-Trainingsübungen */}
-        {exerciseSet.map((id) => {
+        {exerciseSet.map((id, idx) => {
+          const tileIndex = idx + 1;
+          const isFocused = clampedFocusedIndex === tileIndex;
           const entry = EXERCISE_CATALOG[id];
           const networkMeta = NETWORK_META[entry.network];
 
           return (
             <article
               key={id}
-              className="bg-white p-7 rounded-2xl shadow-sm border border-slate-100 flex flex-col"
+              data-focused={isFocused ? 'true' : undefined}
+              onMouseEnter={() => setFocusedIndex(tileIndex)}
+              className={`bg-white p-7 rounded-2xl shadow-sm border flex flex-col transition-all ${
+                isFocused
+                  ? 'border-purple-500 ring-4 ring-purple-500 ring-offset-2 shadow-lg'
+                  : 'border-slate-100 hover:border-purple-200'
+              }`}
             >
               <div className="flex items-start justify-between gap-2 mb-3">
                 <span className="text-4xl" aria-hidden="true">
@@ -168,6 +248,7 @@ export default function StandaloneTestsTab({
 
               <button
                 type="button"
+                onFocus={() => setFocusedIndex(tileIndex)}
                 onClick={() => onStartExercise(id)}
                 className="w-full bg-green-500 text-white font-bold py-3 rounded-xl hover:bg-green-600 transition-colors cursor-pointer"
               >
