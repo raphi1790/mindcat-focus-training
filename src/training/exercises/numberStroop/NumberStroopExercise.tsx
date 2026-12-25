@@ -31,15 +31,15 @@ function Cluster({
         : 'bg-white border-slate-200';
   return (
     <div
-      className={`flex flex-wrap gap-1 items-center justify-center w-40 h-40 rounded-2xl border-4 p-3 shadow-sm transition-colors ${color}`}
+      className={`flex flex-wrap gap-1 sm:gap-1.5 lg:gap-2 items-center justify-center w-40 h-40 sm:w-52 sm:h-52 lg:w-60 lg:h-60 rounded-2xl border-4 p-3 sm:p-4 lg:p-5 shadow-sm transition-colors ${color}`}
     >
       {items.map((_, i) =>
         side.symbol === null ? (
-          <span key={i} className="text-2xl leading-none">
+          <span key={i} className="text-2xl sm:text-3xl lg:text-4xl leading-none">
             🍎
           </span>
         ) : (
-          <span key={i} className="text-2xl leading-none font-mono font-bold text-slate-700">
+          <span key={i} className="text-2xl sm:text-3xl lg:text-4xl leading-none font-mono font-bold text-slate-700">
             {side.symbol}
           </span>
         ),
@@ -137,9 +137,9 @@ export default function NumberStroopExercise({ seed, onComplete, onCancel, initi
       onExit={onCancel}
     >
       {trial && (
-        <div key={trialId} className="flex gap-10 items-center animate-pop">
+        <div key={trialId} className="flex gap-6 sm:gap-10 lg:gap-14 items-center animate-pop">
           <Cluster side={trial.left} flashState={flashFor('L')} />
-          <div className="text-3xl text-slate-400 font-light">vs</div>
+          <div className="text-3xl lg:text-4xl text-slate-400 font-light">vs</div>
           <Cluster side={trial.right} flashState={flashFor('R')} />
         </div>
       )}

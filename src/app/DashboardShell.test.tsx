@@ -276,4 +276,35 @@ describe('DashboardShell — Dual-Modus & Deutsche UI (Issue #71)', () => {
     expect(spaceOnLogout.defaultPrevented).toBe(false);
     expect(screen.queryByTestId('active-module-mock')).toBeNull();
   });
+
+  it('öffnet die Studien-Erklärseite über die Sidebar im Dashboard', () => {
+    setupMocks(
+      { ...baseChild, studyGroup: 'trained' },
+      {
+        baselineDone: true,
+        completedDays: 1,
+        nextSessionDay: 2,
+        postDone: false,
+        nextStep: 'training',
+        blockedUntilNextCalendarDay: true,
+      },
+    );
+
+    render(<DashboardShell />);
+
+    const studyTab = screen.getByRole('button', { name: /Studie & Ziel/i });
+    fireEvent.click(studyTab);
+
+    expect(studyTab.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('heading', { level: 2, name: 'Studie & Ziel' })).toBeDefined();
+    expect(screen.getByRole('heading', { level: 4, name: 'Alerting' })).toBeDefined();
+    expect(screen.getByRole('heading', { level: 4, name: 'Kohorte 4-Jährige' })).toBeDefined();
+    expect(screen.getByRole('heading', { level: 4, name: 'Wissenschaftliche Quellen' })).toBeDefined();
+    expect(screen.getByRole('img', { name: /Alerting-Netzwerk/i })).toBeDefined();
+    expect(screen.getByRole('img', { name: /Orienting-Netzwerk/i })).toBeDefined();
+    expect(screen.getByRole('img', { name: /Exekutive Aufmerksamkeit/i })).toBeDefined();
+    expect(screen.getByRole('img', { name: /5-Tage-Studienablauf/i })).toBeDefined();
+    expect(screen.getByRole('img', { name: /Normative Referenzbereiche nach Rueda/i })).toBeDefined();
+    expect(screen.queryByRole('button', { name: /Zurück zur Anmeldung/i })).toBeNull();
+  });
 });

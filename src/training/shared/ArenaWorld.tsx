@@ -121,7 +121,7 @@ export default function ArenaWorld({
 
       <div
         data-testid="arena-surface"
-        className={`relative mt-16 w-[90vw] max-w-[600px] aspect-square shadow-2xl rounded-2xl overflow-hidden border-4 transition-colors ${arenaClassName} ${
+        className={`relative mt-16 w-[min(92vw,calc(100dvh-10.5rem))] max-w-[920px] min-w-[320px] aspect-square shadow-2xl rounded-2xl overflow-hidden border-4 transition-colors ${arenaClassName} ${
           flash === 'error' ? 'animate-shake border-rose-300' : 'border-white'
         } ${bumping ? 'animate-shake' : ''}`}
       >
@@ -131,7 +131,7 @@ export default function ArenaWorld({
         <div className="absolute inset-0 pointer-events-none">
           <div
             data-testid="arena-cat"
-            className="absolute flex items-center justify-center text-2xl sm:text-4xl"
+            className="absolute flex items-center justify-center text-2xl sm:text-4xl lg:text-5xl"
             style={{
               width: `${catSize}%`,
               height: `${catSize}%`,
@@ -165,14 +165,14 @@ export default function ArenaWorld({
               transform: 'translate(-50%, -100%)',
             }}
           >
-            <span className="text-2xl sm:text-3xl font-extrabold text-emerald-600 drop-shadow-sm whitespace-nowrap">
+            <span className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-emerald-600 drop-shadow-sm whitespace-nowrap">
               {praise}
             </span>
           </div>
         )}
       </div>
 
-      <div className="mt-8 text-center text-slate-600 text-xl font-medium max-w-lg bg-white/70 backdrop-blur-sm rounded-2xl px-6 py-3 shadow-sm">
+      <div className="mt-3 sm:mt-4 text-center text-slate-600 text-base sm:text-lg leading-snug font-medium max-w-xl bg-white/70 backdrop-blur-sm rounded-2xl px-5 py-2 shadow-sm">
         {instructions}
       </div>
     </TrainingBackdrop>
