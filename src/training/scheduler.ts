@@ -7,6 +7,28 @@ import { EXERCISE_CONFIGS } from './exerciseConfigs';
  * (Rueda et al., 2005; ADR 0004; Issue #70).
  */
 
+/** Deterministischer Übungs-Seed; Wiederholungen im selben Tag erhalten `:r{k}`. */
+export function deriveExerciseSeed(
+  sessionSeed: string,
+  exerciseId: ExerciseId,
+  occurrence: number,
+): string {
+  return occurrence === 0 ? `${sessionSeed}:${exerciseId}` : `${sessionSeed}:${exerciseId}:r${occurrence}`;
+}
+
+/** Zählt, wie oft `exerciseId` in `queue` vor Position `index` vorkam. */
+export function countPriorOccurrences(
+  queue: readonly ExerciseId[],
+  index: number,
+  exerciseId: ExerciseId,
+): number {
+  let count = 0;
+  for (let i = 0; i < index; i++) {
+    if (queue[i] === exerciseId) count += 1;
+  }
+  return count;
+}
+
 /** Rueda-konformes Sitzungs-Zeitbudget (~30–45 Min., Standard 35 Min.). */
 export const SESSION_TARGET_DURATION_MS = 35 * 60 * 1000;
 

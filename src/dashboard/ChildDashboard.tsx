@@ -18,6 +18,7 @@ import {
 } from './exportData';
 import { useChildDashboardData } from './useChildDashboardData';
 import { useGroupComparisonData } from './useGroupComparisonData';
+import { ReplaySection } from './replay';
 
 /**
  * Dashboard-Auswertung eines Kindes (Plan §5.3, Phase 3): Prä/Post-Effekt,
@@ -163,6 +164,8 @@ export default function ChildDashboard({ uid, child, onReset }: ChildDashboardPr
           <p className="text-slate-400 text-sm">Noch keine auswertbaren Testläufe vorhanden.</p>
         )}
       </Section>
+
+      <ReplaySection assessments={assessments} sessions={sessions} />
 
       <Section title="Gruppenvergleich (trainiert vs. Kontrolle)">
         {group.loading ? (

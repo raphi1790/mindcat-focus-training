@@ -10,6 +10,7 @@ import {
   useAnimationLoop,
   type Vec2,
 } from '../../shared/arenaMath';
+import { createPointPathRecorder } from '../../shared/pathRecorder';
 import type { ExerciseProps } from '../../types';
 import { getMazeArenaLayout } from './maps';
 
@@ -38,8 +39,13 @@ export default function MazeExercise({
   const [bumpSeq, setBumpSeq] = useState(0);
 
   const posRef = useRef<Vec2>(catPos);
+  const [pathRecorder] = useState(createPointPathRecorder);
   const lastBumpRef = useRef(-BUMP_COOLDOWN_MS);
   const gateRef = useRef(createTrialGate());
+
+  useEffect(() => {
+    pathRecorder.reset(getMazeArenaLayout(initialLevel).startPos);
+  }, [initialLevel, pathRecorder]);
 
   // Während des 500ms-Erfolgs-Flashs bleibt das abgeschlossene Labyrinth sichtbar,
   // damit Wände/Skalierung nicht vorzeitig umspringen und die Katze während des
@@ -49,9 +55,10 @@ export default function MazeExercise({
 
   const handleTrialEnd = useCallback(() => {
     if (!gateRef.current.tryClose()) return;
+    const { catPath, durationMs } = pathRecorder.finish(posRef.current);
     setFlash('success');
-    recordTrial({ result: 'correct' }, { type: 'trial', gridSize: layout.gridSize });
-  }, [recordTrial, layout.gridSize]);
+    recordTrial({ result: 'correct' }, { type: 'trial', gridSize: layout.gridSize, catPath, durationMs });
+  }, [recordTrial, layout.gridSize, pathRecorder]);
 
   const inputEnabled = flash === null && !state.done;
   const dirRef = useContinuousDirection({ enabled: inputEnabled });
@@ -68,6 +75,7 @@ export default function MazeExercise({
       const moved = Math.hypot(next.x - posRef.current.x, next.y - posRef.current.y);
 
       posRef.current = next;
+      pathRecorder.sample(dtMs, next);
       setCatPos(next);
 
       if (circlesOverlap(next, layout.catRadius, layout.goalPos, layout.goalRadius)) {
@@ -102,11 +110,12 @@ export default function MazeExercise({
       setDisplayLevel(state.level);
       const nextStart = getMazeArenaLayout(state.level).startPos;
       posRef.current = nextStart;
+      pathRecorder.reset(nextStart);
       setCatPos(nextStart);
       gateRef.current.reset();
     }, FLASH_MS);
     return () => clearTimeout(timeout);
-  }, [flash, state.level]);
+  }, [flash, state.level, pathRecorder]);
 
   return (
     <ArenaWorld

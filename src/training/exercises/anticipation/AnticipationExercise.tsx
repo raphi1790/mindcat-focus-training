@@ -5,6 +5,7 @@ import { createTrialGate, useExerciseEngine } from '../../engine';
 import { EXERCISE_CONFIGS } from '../../exerciseConfigs';
 import ArenaWorld from '../../shared/ArenaWorld';
 import { circlesOverlap, clampPos, useAnimationLoop } from '../../shared/arenaMath';
+import { createScalarPathRecorder } from '../../shared/pathRecorder';
 import type { ExerciseProps } from '../../types';
 import {
   type AnticipationPhase,
@@ -64,6 +65,8 @@ export default function AnticipationExercise({
   const [flash, setFlash] = useState<'success' | 'error' | null>(null);
 
   const catXRef = useRef(catX);
+  const initCatXRef = useRef(INITIAL_CAT_X);
+  const [pathRecorder] = useState(createScalarPathRecorder);
   const trajectoryRef = useRef(trajectory);
   const displayLevelRef = useRef(displayLevel);
   const phaseRef = useRef<AnticipationPhase>('approaching');
@@ -73,18 +76,22 @@ export default function AnticipationExercise({
   const endTrial = useCallback(
     (caught: boolean) => {
       if (!gateRef.current.tryClose()) return;
+      const { catXPath, durationMs } = pathRecorder.finish(catXRef.current);
       setFlash(caught ? 'success' : 'error');
       recordTrial(
         { result: caught ? 'correct' : 'missed' },
         {
           visible,
+          initCatX: initCatXRef.current,
           targetX: Math.round(trajectoryRef.current.target.x),
           catX: Math.round(catXRef.current),
           elapsedMs: Math.round(elapsedRef.current),
+          catXPath,
+          durationMs,
         },
       );
     },
-    [recordTrial, visible],
+    [recordTrial, visible, pathRecorder],
   );
 
   // Neuen Trial erst nach Ablauf des 500ms-Flashs aufsetzen, damit Level,
@@ -93,7 +100,10 @@ export default function AnticipationExercise({
     if (state.done || flash !== null) return;
 
     const trialRng = createTrialRng(seed, state.totalTrials);
-    const nextTrajectory = pickDuckTrajectory(trialRng, catXRef.current);
+    const startCatX = Math.round(catXRef.current);
+    initCatXRef.current = startCatX;
+    pathRecorder.reset(startCatX);
+    const nextTrajectory = pickDuckTrajectory(trialRng, startCatX);
 
     trajectoryRef.current = nextTrajectory;
     displayLevelRef.current = state.level;
@@ -105,7 +115,7 @@ export default function AnticipationExercise({
     setDisplayLevel(state.level);
     setPhase('approaching');
     setProgress(0);
-  }, [flash, state.level, state.done, state.totalTrials, seed]);
+  }, [flash, state.level, state.done, state.totalTrials, seed, pathRecorder]);
 
   const inputEnabled = flash === null && !state.done;
   const dirRef = useContinuousDirection({ enabled: inputEnabled });
@@ -130,6 +140,7 @@ export default function AnticipationExercise({
     const catchWindowMs = catchWindowMsForLevel(level);
     const nextElapsed = elapsedRef.current + dtMs;
     elapsedRef.current = nextElapsed;
+    pathRecorder.sample(dtMs, nextCatX);
 
     const nextProgress = Math.min(1, nextElapsed / travelMs);
     setProgress(nextProgress);

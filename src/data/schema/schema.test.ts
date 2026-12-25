@@ -303,3 +303,94 @@ describe('trainingSessionProgressSchema (AP6)', () => {
     expect(() => trainingSessionProgressSchema.parse({})).not.toThrow();
   });
 });
+
+describe('simulatedDayDate & Firestore-kompatible flache Pfad-Validierung (Issue #88)', () => {
+  const baseExercise = {
+    exerciseId: 'side' as const,
+    levelsCompleted: 1,
+    highestLevel: 2,
+    trials: 3,
+    correct: 3,
+    errors: 0,
+    missed: 0,
+    trialToAdvanceRate: 3,
+    durationMs: 12_000,
+    perLevel: [{ level: 1, trials: 3, correct: 3, errors: 0 }],
+  };
+
+  it('akzeptiert gültige flache Pfade und lehnt ungerade, verschachtelte oder überbereichliche Pfade ab', () => {
+    expect(() =>
+      trainingSessionInputSchema.parse({
+        sessionDay: 1,
+        ageGroupAtTest: 6,
+        rngSeed: 's',
+        simulatedDayDate: '2026-07-21',
+        exercises: [
+          {
+            ...baseExercise,
+            rawEvents: [{ trialIndex: 0, level: 1, result: 'correct', catPath: [50, 50, 10, 50], durationMs: 900 }],
+          },
+        ],
+      }),
+    ).not.toThrow();
+
+    // Ungerade Array-Länge
+    expect(() =>
+      trainingSessionInputSchema.parse({
+        sessionDay: 1,
+        ageGroupAtTest: 6,
+        rngSeed: 's',
+        exercises: [{ ...baseExercise, rawEvents: [{ catPath: [50, 50, 10] }] }],
+      }),
+    ).toThrow();
+
+    // Verschachteltes Array (Firestore verbietet Nested Arrays)
+    expect(() =>
+      trainingSessionInputSchema.parse({
+        sessionDay: 1,
+        ageGroupAtTest: 6,
+        rngSeed: 's',
+        exercises: [{ ...baseExercise, rawEvents: [{ catPath: [[50, 50], [10, 50]] }] }],
+      }),
+    ).toThrow();
+
+    // Wert außerhalb 0..100
+    expect(() =>
+      trainingSessionInputSchema.parse({
+        sessionDay: 1,
+        ageGroupAtTest: 6,
+        rngSeed: 's',
+        exercises: [{ ...baseExercise, rawEvents: [{ catPath: [50, 105] }] }],
+      }),
+    ).toThrow();
+  });
+
+  it('validiert simulatedDayDate strikt im Format YYYY-MM-DD und bleibt rückwärtskompatibel zu Altdaten', () => {
+    expect(() =>
+      assessmentInputSchema.parse({ ...validAssessmentInput, simulatedDayDate: '2026-07-20' }),
+    ).not.toThrow();
+    expect(() =>
+      assessmentInputSchema.parse({ ...validAssessmentInput, simulatedDayDate: '20.07.2026' }),
+    ).toThrow();
+    expect(() =>
+      trainingSessionInputSchema.parse({
+        sessionDay: 1,
+        ageGroupAtTest: 4,
+        rngSeed: 's',
+        simulatedDayDate: '2026-13-01',
+        exercises: [],
+      }),
+    ).toThrow();
+
+    // Altdokument ohne rawEvents, catPath und simulatedDayDate
+    const legacy = trainingSessionDocSchema.parse({
+      sessionDay: 1,
+      ageGroupAtTest: 4,
+      rngSeed: 'legacy',
+      timestamp: Timestamp.fromDate(new Date('2026-07-20T09:00:00Z')),
+      exercises: [baseExercise],
+    });
+    expect(legacy.simulatedDayDate).toBeUndefined();
+    expect(legacy.exercises[0]?.rawEvents).toBeUndefined();
+  });
+});

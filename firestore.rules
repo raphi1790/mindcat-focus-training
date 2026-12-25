@@ -82,9 +82,16 @@ service cloud.firestore {
           && (!('studyGroup' in data) || data.studyGroup in ['trained', 'control']);
     }
 
+    function isValidOptionalSimulatedDayDate(data) {
+      return !('simulatedDayDate' in data)
+          || (data.simulatedDayDate is string
+              && data.simulatedDayDate.size() == 10
+              && data.simulatedDayDate.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'));
+    }
+
     function isValidAssessment(data) {
       return data.keys().hasOnly([
-            'phase', 'ageGroupAtTest', 'rngSeed', 'config',
+            'phase', 'ageGroupAtTest', 'rngSeed', 'simulatedDayDate', 'config',
             'scores', 'quality', 'rawTrials', 'timestamp'
           ])
           && data.keys().hasAll([
@@ -98,6 +105,7 @@ service cloud.firestore {
           && data.rngSeed is string
           && data.rngSeed.size() >= 1
           && data.rngSeed.size() <= 128
+          && isValidOptionalSimulatedDayDate(data)
           && data.config is map
           && data.scores is map
           && data.quality is map
@@ -121,12 +129,13 @@ service cloud.firestore {
           && data.exercises.size() <= 30
           && data.timestamp is timestamp
           && (!('mode' in data) || data.mode in ['training', 'standalone'])
-          && (!('checkpoint' in data) || data.checkpoint is map);
+          && (!('checkpoint' in data) || data.checkpoint is map)
+          && isValidOptionalSimulatedDayDate(data);
     }
 
     function isValidTrainingSessionCreate(data) {
       return data.keys().hasOnly([
-            'sessionDay', 'mode', 'ageGroupAtTest', 'rngSeed',
+            'sessionDay', 'mode', 'ageGroupAtTest', 'rngSeed', 'simulatedDayDate',
             'exercises', 'checkpoint', 'status', 'timestamp'
           ])
           && isValidTrainingSessionBase(data)
@@ -137,7 +146,7 @@ service cloud.firestore {
     function isValidTrainingSessionUpdate(data, existing) {
       return existing.get('status', null) == 'in-progress'
           && data.keys().hasOnly([
-            'sessionDay', 'mode', 'ageGroupAtTest', 'rngSeed',
+            'sessionDay', 'mode', 'ageGroupAtTest', 'rngSeed', 'simulatedDayDate',
             'exercises', 'checkpoint', 'status', 'timestamp', 'completedAt'
           ])
           && isValidTrainingSessionBase(data)
@@ -150,7 +159,8 @@ service cloud.firestore {
           && data.ageGroupAtTest == existing.get('ageGroupAtTest', null)
           && data.rngSeed == existing.get('rngSeed', null)
           && data.timestamp == existing.get('timestamp', null)
-          && data.get('mode', null) == existing.get('mode', null);
+          && data.get('mode', null) == existing.get('mode', null)
+          && data.get('simulatedDayDate', null) == existing.get('simulatedDayDate', null);
     }
   }
 }

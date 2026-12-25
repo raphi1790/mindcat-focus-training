@@ -6,6 +6,7 @@ import { createTrialGate, useExerciseEngine } from '../../engine';
 import { EXERCISE_CONFIGS } from '../../exerciseConfigs';
 import ArenaWorld from '../../shared/ArenaWorld';
 import { clampPos, useAnimationLoop, type Vec2 } from '../../shared/arenaMath';
+import { createDualPathRecorder } from '../../shared/pathRecorder';
 import type { ExerciseProps } from '../../types';
 import {
   CAT_RADIUS,
@@ -44,6 +45,7 @@ export default function ChaseExercise({ seed, onComplete, onCancel, initialState
   const turnTimerRef = useRef(0);
   const remainingRef = useRef(remainingMs);
   const trialRngRef = useRef<Rng | null>(null);
+  const [pathRecorder] = useState(createDualPathRecorder);
   const gateRef = useRef(createTrialGate());
 
   const inputEnabled = flash === null && !state.done;
@@ -52,16 +54,23 @@ export default function ChaseExercise({ seed, onComplete, onCancel, initialState
   const endTrial = useCallback(
     (caught: boolean) => {
       if (!gateRef.current.tryClose()) return;
+      const { catPath, targetPath, durationMs } = pathRecorder.finish(
+        catPosRef.current,
+        targetPosRef.current,
+      );
       setFlash(caught ? 'success' : 'error');
       recordTrial(
         { result: caught ? 'correct' : 'missed' },
         {
           remainingMs: Math.round(remainingRef.current),
           limitMs: timeLimitForLevel(state.level),
+          catPath,
+          targetPath,
+          durationMs,
         },
       );
     },
-    [recordTrial, state.level],
+    [recordTrial, state.level, pathRecorder],
   );
 
   // Neuer Trial: deterministische Schirm-Startposition, Richtungsvektor und Zeitlimit setzen.
@@ -83,13 +92,14 @@ export default function ChaseExercise({ seed, onComplete, onCancel, initialState
 
       targetVelRef.current = chooseUmbrellaDirection(target, cat, state.level, trialRng);
       turnTimerRef.current = 0;
+      pathRecorder.reset(cat, target);
 
       const limit = timeLimitForLevel(state.level);
       remainingRef.current = limit;
       setRemainingMs(limit);
     };
     setupTrial();
-  }, [trialId, state.level, state.done, state.totalTrials, seed, flash]);
+  }, [trialId, state.level, state.done, state.totalTrials, seed, flash, pathRecorder]);
 
   // Kontinuierliche Bewegungs-, Kollisions- und Countdown-Schleife.
   useAnimationLoop((dtMs) => {
@@ -121,6 +131,7 @@ export default function ChaseExercise({ seed, onComplete, onCancel, initialState
     targetPosRef.current = umbrellaStep.pos;
     targetVelRef.current = umbrellaStep.vel;
     turnTimerRef.current = umbrellaStep.turnTimerMs;
+    pathRecorder.sample(dtMs, nextCat, umbrellaStep.pos);
     setTargetPos(umbrellaStep.pos);
 
     if (checkChaseOverlap(nextCat, umbrellaStep.pos)) {

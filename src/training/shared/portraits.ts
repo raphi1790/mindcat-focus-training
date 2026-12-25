@@ -78,6 +78,26 @@ export interface DiscriminationTrial {
   correctIndex: number;
 }
 
+export interface DiscriminationDifficulty {
+  candidateCount: number;
+  diffAttrCount: number;
+}
+
+export const DISCRIMINATION_DIFFICULTY_BY_LEVEL: Record<number, DiscriminationDifficulty> = {
+  1: { candidateCount: 3, diffAttrCount: 3 },
+  2: { candidateCount: 3, diffAttrCount: 3 },
+  3: { candidateCount: 4, diffAttrCount: 2 },
+  4: { candidateCount: 4, diffAttrCount: 2 },
+  5: { candidateCount: 5, diffAttrCount: 1 },
+  6: { candidateCount: 5, diffAttrCount: 1 },
+  7: { candidateCount: 6, diffAttrCount: 1 },
+};
+
+export function getDiscriminationDifficulty(level: number): DiscriminationDifficulty {
+  const clamped = Math.min(Math.max(Math.round(level), 1), 7);
+  return DISCRIMINATION_DIFFICULTY_BY_LEVEL[clamped] ?? DISCRIMINATION_DIFFICULTY_BY_LEVEL[7]!;
+}
+
 export function generateDiscriminationTrial(
   rng: Rng,
   diffAttrCount: number,

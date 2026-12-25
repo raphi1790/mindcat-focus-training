@@ -5,6 +5,7 @@ import { createTrialGate, useExerciseEngine } from '../../engine';
 import { EXERCISE_CONFIGS } from '../../exerciseConfigs';
 import ArenaWorld from '../../shared/ArenaWorld';
 import { circleRectOverlap, clampPos, useAnimationLoop, type Rect, type Vec2 } from '../../shared/arenaMath';
+import { createPointPathRecorder } from '../../shared/pathRecorder';
 import type { ExerciseProps } from '../../types';
 import { SIDE_CAT_RADIUS, SIDE_CAT_SIZE, getSideLayout, getStartPosition } from './maps';
 
@@ -21,7 +22,12 @@ export default function SideExercise({ onComplete, onCancel, initialState, onLev
   const [catPos, setCatPos] = useState<Vec2>(() => getStartPosition(initialLevel));
   const [flash, setFlash] = useState<TrialFlash>(null);
   const catPosRef = useRef(catPos);
+  const [pathRecorder] = useState(createPointPathRecorder);
   const gateRef = useRef(createTrialGate());
+
+  useEffect(() => {
+    pathRecorder.reset(getStartPosition(initialLevel));
+  }, [initialLevel, pathRecorder]);
 
   // Während des 500ms-Flashs bleibt das Layout des gerade gespielten Levels sichtbar,
   // damit Gras/Schlamm bei einem Level-Aufstieg nicht während der Jubelanimation
@@ -35,13 +41,14 @@ export default function SideExercise({ onComplete, onCancel, initialState, onLev
     (hit: 'grass' | 'mud' | 'puddle', pos: Vec2) => {
       if (!gateRef.current.tryClose()) return;
       const success = hit === 'grass';
+      const { catPath, durationMs } = pathRecorder.finish(pos);
       setFlash(success ? 'success' : 'error');
       recordTrial(
         { result: success ? 'correct' : 'error' },
-        { hit, x: Math.round(pos.x), y: Math.round(pos.y) },
+        { hit, x: Math.round(pos.x), y: Math.round(pos.y), catPath, durationMs },
       );
     },
-    [recordTrial],
+    [recordTrial, pathRecorder],
   );
 
   useAnimationLoop((dtMs) => {
@@ -55,6 +62,7 @@ export default function SideExercise({ onComplete, onCancel, initialState, onLev
       100 - SIDE_CAT_RADIUS,
     );
     catPosRef.current = next;
+    pathRecorder.sample(dtMs, next);
     setCatPos(next);
 
     const overlapsCat = (r: Rect) => circleRectOverlap(next, SIDE_CAT_RADIUS, r);
@@ -72,13 +80,14 @@ export default function SideExercise({ onComplete, onCancel, initialState, onLev
     const timeout = setTimeout(() => {
       const start = getStartPosition(state.level);
       catPosRef.current = start;
+      pathRecorder.reset(start);
       setCatPos(start);
       setDisplayLevel(state.level);
       setFlash(null);
       gateRef.current.reset();
     }, FLASH_MS);
     return () => clearTimeout(timeout);
-  }, [flash, state.level]);
+  }, [flash, state.level, pathRecorder]);
 
   return (
     <ArenaWorld

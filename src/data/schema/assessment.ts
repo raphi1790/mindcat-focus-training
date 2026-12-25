@@ -99,6 +99,11 @@ export const assessmentInputSchema = z.object({
   phase: assessmentPhaseSchema,
   ageGroupAtTest: ageGroupSchema,
   rngSeed: z.string().min(1),
+  /** Optionales simuliertes Kalenderdatum (`YYYY-MM-DD`) für Demo-/Pilotläufe. */
+  simulatedDayDate: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Format YYYY-MM-DD')
+    .optional(),
   config: antConfigSchema,
   scores: antScoresSchema,
   quality: assessmentQualitySchema,

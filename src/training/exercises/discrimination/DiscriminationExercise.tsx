@@ -6,7 +6,11 @@ import { createTrialGate, useExerciseEngine } from '../../engine';
 import { EXERCISE_CONFIGS } from '../../exerciseConfigs';
 import ExerciseScreen from '../../shared/ExerciseScreen';
 import Portrait from '../../shared/Portrait';
-import { generateDiscriminationTrial, type DiscriminationTrial } from '../../shared/portraits';
+import {
+  generateDiscriminationTrial,
+  getDiscriminationDifficulty,
+  type DiscriminationTrial,
+} from '../../shared/portraits';
 import type { ExerciseProps } from '../../types';
 
 /**
@@ -18,21 +22,6 @@ import type { ExerciseProps } from '../../types';
 const CONFIG = EXERCISE_CONFIGS.discrimination; // identisch für beide Varianten
 const STUDY_MS = 1500;
 const FLASH_MS = 700;
-
-interface Difficulty {
-  candidateCount: number;
-  diffAttrCount: number;
-}
-
-const DIFFICULTY_BY_LEVEL: Record<number, Difficulty> = {
-  1: { candidateCount: 3, diffAttrCount: 3 },
-  2: { candidateCount: 3, diffAttrCount: 3 },
-  3: { candidateCount: 4, diffAttrCount: 2 },
-  4: { candidateCount: 4, diffAttrCount: 2 },
-  5: { candidateCount: 5, diffAttrCount: 1 },
-  6: { candidateCount: 5, diffAttrCount: 1 },
-  7: { candidateCount: 6, diffAttrCount: 1 },
-};
 
 function delayMsForLevel(level: number): number {
   return 1200 + (level - 1) * 150;
@@ -70,7 +59,7 @@ export default function DiscriminationExercise({
 
     const setupTrial = () => {
       gateRef.current.reset();
-      const difficulty = DIFFICULTY_BY_LEVEL[Math.min(state.level, 7)] ?? DIFFICULTY_BY_LEVEL[7]!;
+      const difficulty = getDiscriminationDifficulty(state.level);
       // Eigene Rng-Instanz je Trial (AP3) — siehe Begründung in ChaseExercise.tsx.
       const trialRng = createTrialRng(seed, state.totalTrials);
       const generated = generateDiscriminationTrial(trialRng, difficulty.diffAttrCount, difficulty.candidateCount);
