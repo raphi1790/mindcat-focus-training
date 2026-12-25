@@ -19,6 +19,10 @@ import {
 export interface ConfirmInputOptions {
   /** Eingabe aktiv? */
   enabled?: boolean;
+  /** Muss ein beim Mount bereits gedrückter Arcade-Button erst losgelassen werden? Default: `false`. */
+  requireReleaseOnMount?: boolean;
+  /** Tastatur-Events auf interaktiven Elementen (Button, Summary, Link, Formularfeld) ignorieren? Default: `false`. */
+  ignoreInteractiveTargets?: boolean;
 }
 
 function readGamepadConfirm(): {
@@ -40,12 +44,23 @@ function readGamepadConfirm(): {
 
 export function useConfirmInput(
   onConfirm: () => void,
-  { enabled = true }: ConfirmInputOptions = {},
+  {
+    enabled = true,
+    requireReleaseOnMount = false,
+    ignoreInteractiveTargets = false,
+  }: ConfirmInputOptions = {},
 ): void {
   const enabledRef = useRef(enabled);
   const onConfirmRef = useRef(onConfirm);
+  const requireReleaseOnMountRef = useRef(requireReleaseOnMount);
+  const ignoreInteractiveTargetsRef = useRef(ignoreInteractiveTargets);
   const wasPressed = useRef(false);
   const pendingSinceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    requireReleaseOnMountRef.current = requireReleaseOnMount;
+    ignoreInteractiveTargetsRef.current = ignoreInteractiveTargets;
+  }, [requireReleaseOnMount, ignoreInteractiveTargets]);
 
   useEffect(() => {
     enabledRef.current = enabled;
@@ -60,8 +75,19 @@ export function useConfirmInput(
   }, [onConfirm]);
 
   useEffect(() => {
+    if (requireReleaseOnMountRef.current) {
+      wasPressed.current = readGamepadConfirm().isPressed;
+    }
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!enabledRef.current || e.repeat) return;
+      if (
+        ignoreInteractiveTargetsRef.current &&
+        e.target instanceof Element &&
+        e.target.closest('button, summary, a, input, textarea, select') !== null
+      ) {
+        return;
+      }
       if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
         e.preventDefault();
         onConfirmRef.current();

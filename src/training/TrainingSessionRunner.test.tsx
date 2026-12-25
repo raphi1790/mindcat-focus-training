@@ -322,7 +322,13 @@ describe("TrainingSessionRunner — Eingabebestätigung, Carry-Over & Zeitbudget
       await Promise.resolve();
     });
 
-    // Übung 1 (side): startet dank Tag-1-Carry-Over auf Level 4 (nicht 7 aus Standalone!)
+    // Übung 1 (side): Intro-Karte erscheint zuerst, Stub ist noch NICHT gemountet
+    expect(screen.getByTestId("exercise-intro-side")).toBeDefined();
+    expect(screen.queryByTestId("stub-side")).toBeNull();
+    expect(screen.getByText("Startet auf Level 4")).toBeDefined();
+
+    // Intro bestätigen → side startet dank Tag-1-Carry-Over auf Level 4 (nicht 7 aus Standalone!)
+    fireEvent.click(screen.getByRole("button", { name: /Los geht's!/i }));
     const sideEl = screen.getByTestId("stub-side");
     expect(sideEl.getAttribute("data-start-level")).toBe("4");
 
@@ -331,8 +337,14 @@ describe("TrainingSessionRunner — Eingabebestätigung, Carry-Over & Zeitbudget
     expect(screen.getByText(/Weiter geht’s!/)).toBeDefined();
     expect(screen.getByText(/15 \/ 30 Min\./)).toBeDefined();
 
-    // Weiter zur rotierten nächsten Curriculum-Übung (chase): startet nach maxLevel 7 auf Konsolidierungs-Level 6
+    // Weiter zur rotierten nächsten Curriculum-Übung (chase): erst Intro-Karte, dann Start
     fireEvent.click(screen.getByRole("button", { name: /Weiter geht’s!/ }));
+    expect(screen.getByTestId("exercise-intro-chase")).toBeDefined();
+    expect(screen.queryByTestId("stub-chase")).toBeNull();
+    expect(screen.getByText("Startet auf Level 6")).toBeDefined();
+
+    // Intro bestätigen → chase startet nach maxLevel 7 auf Konsolidierungs-Level 6
+    fireEvent.keyDown(window, { key: "Enter" });
     const chaseEl = screen.getByTestId("stub-chase");
     expect(chaseEl.getAttribute("data-start-level")).toBe("6");
 
@@ -349,5 +361,45 @@ describe("TrainingSessionRunner — Eingabebestätigung, Carry-Over & Zeitbudget
     const savedExercises = vi.mocked(firestore.completeTrainingSession).mock.calls[0]?.[3] ?? [];
     expect(savedExercises.map((e) => e.exerciseId)).toEqual(["side", "chase"]);
     expect(screen.getByText("Trainingstag 2 geschafft!")).toBeDefined();
+  });
+
+  it("pausiert die Sitzungs-Zeitbudget-Uhr während ExerciseIntroCard offen ist", async () => {
+    let fakeNowMs = 1_000;
+    const perfSpy = vi.spyOn(performance, "now").mockImplementation(() => fakeNowMs);
+
+    vi.mocked(firestore.findInProgressSession).mockResolvedValue(null);
+    vi.mocked(firestore.startTrainingSession).mockResolvedValue("sess-intro-pause");
+
+    render(
+      <TrainingSessionRunner
+        uid="u1"
+        childId="c1"
+        ageGroup={4}
+        sessionDay={1}
+        exerciseIds={["side"]}
+        targetDurationMs={30 * 60 * 1000}
+        onFinished={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // 25 Minuten auf der Intro-Karte verweilen (Erklärung vorlesen)
+    expect(screen.getByTestId("exercise-intro-side")).toBeDefined();
+    fakeNowMs += 25 * 60 * 1000;
+
+    // Erst jetzt bestätigen → die 25 Minuten dürfen NICHT ins 30-Min.-Zeitbudget zählen
+    fireEvent.click(screen.getByRole("button", { name: /Los geht's!/i }));
+    expect(screen.getByTestId("stub-side")).toBeDefined();
+
+    // Stub-Übung meldet 15 Min. durationMs → 15 / 30 Min., NICHT 40 / 30 Min.!
+    fireEvent.click(screen.getByRole("button", { name: "Finish side" }));
+    expect(screen.getByText(/Weiter geht’s!/)).toBeDefined();
+    expect(screen.getByText(/15 \/ 30 Min\./)).toBeDefined();
+
+    perfSpy.mockRestore();
   });
 });

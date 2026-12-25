@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import type { AgeGroup, ExerciseResult } from '../data/schema';
 import { EXERCISE_COMPONENTS } from '../training/exercises';
 import ExerciseCompletionModal from '../training/components/ExerciseCompletionModal';
 import type { ExerciseProgressState } from '../training/engine';
+import { ExerciseIntroCard } from '../training/shared/ExerciseIntroCard';
 import type { ActiveStandaloneExercise, CompletedStandaloneExercise } from './useStandaloneSession';
 
 interface StandaloneExerciseViewProps {
@@ -31,11 +33,27 @@ export default function StandaloneExerciseView({
   onClose,
   onRestart,
 }: StandaloneExerciseViewProps) {
+  const [startedKey, setStartedKey] = useState<string | null>(null);
+  const exerciseKey = `${active.sessionId}:${active.id}`;
+
+  if (startedKey !== exerciseKey) {
+    return (
+      <ExerciseIntroCard
+        key={`intro-${exerciseKey}`}
+        exerciseId={active.id}
+        startLevel={active.initialLevel}
+        onStart={() => setStartedKey(exerciseKey)}
+        onCancel={onClose}
+      />
+    );
+  }
+
   const StandaloneComponent = EXERCISE_COMPONENTS[active.id];
 
   return (
     <>
       <StandaloneComponent
+        key={exerciseKey}
         ageGroup={ageGroup}
         seed={active.seed}
         initialState={active.initialState}

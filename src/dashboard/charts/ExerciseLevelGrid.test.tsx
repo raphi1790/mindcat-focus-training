@@ -131,4 +131,12 @@ describe('ExerciseLevelGrid', () => {
 
     expect(screen.queryByRole('status')).toBeNull();
   });
+
+  it('zeigt den trainierten kognitiven Bereich pro Übungskarte an', () => {
+    render(<ExerciseLevelGrid overview={sampleOverview} />);
+
+    expect(screen.getAllByText(/Visuomotorik & Planung/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Daueraufmerksamkeit/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Orienting & Antizipation/i).length).toBeGreaterThan(0);
+  });
 });

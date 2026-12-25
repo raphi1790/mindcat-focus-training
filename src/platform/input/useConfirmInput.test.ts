@@ -127,4 +127,56 @@ describe('useConfirmInput', () => {
     act(() => flushRaf(236));
     expect(onConfirm).toHaveBeenCalledTimes(2);
   });
+
+  it('requireReleaseOnMount: bereits gehaltener Button feuert erst nach Loslassen und erneutem Druck', () => {
+    const onConfirm = vi.fn();
+    let currentPad = makePad([2]);
+    Object.defineProperty(navigator, 'getGamepads', {
+      value: () => [currentPad],
+      configurable: true,
+      writable: true,
+    });
+
+    renderHook(() => useConfirmInput(onConfirm, { requireReleaseOnMount: true }));
+
+    // Weiterhin gehalten → darf NICHT auslösen
+    act(() => flushRaf(100));
+    act(() => flushRaf(150));
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    // Loslassen → noch kein Confirm
+    currentPad = makePad([]);
+    act(() => flushRaf(180));
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    // Erneutes Drücken → genau einmal Confirm
+    currentPad = makePad([2]);
+    act(() => flushRaf(210));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignoreInteractiveTargets: Enter/Space auf Button oder Summary löst kein globales Confirm aus', () => {
+    const onConfirm = vi.fn();
+    renderHook(() => useConfirmInput(onConfirm, { ignoreInteractiveTargets: true }));
+
+    const button = document.createElement('button');
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    details.appendChild(summary);
+    document.body.append(button, details);
+
+    act(() => {
+      button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      summary.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    });
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    button.remove();
+    details.remove();
+  });
 });
