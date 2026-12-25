@@ -70,6 +70,27 @@ const ANT_CONFIG_4YO: ResolvedAntConfig = {
 };
 
 /**
+ * Geometrie der Child-ANT-Reize (Approximation an Rueda et al., 2004 bei ~55–60 cm
+ * Sitzabstand auf Standard-Desktop-Displays, ~96–110 CSS ppi):
+ *  - Fisch: `96 × 64 px`, Abstand zwischen benachbarten Fischen: `8 px`.
+ *  - 5-Fische-Reihe: `5 × 96 + 4 × 8 = 512 px` Breite.
+ *  - Vertikale Exzentrizität: `76 px` Zentrum-zu-Zentrum ober-/unterhalb des
+ *    Fixationskreuzes `+` (Verhältnis `76 / 512 ≈ 0.148`, nah am Rueda-Verhältnis
+ *    `1.0° / 8.84° ≈ 0.113`, statt zuvor `204 / 512 ≈ 0.398`), ohne Überlappung
+ *    zwischen `+` und `CueStar` bzw. `FishRow`.
+ *  - Spatial-Cue (`*`) und Ziel-Fischreihe teilen exakt dieselbe Zone und somit
+ *    dasselbe vertikale Zentrum.
+ */
+export const ANT_GEOMETRY = {
+  fishWidthPx: 96,
+  fishHeightPx: 64,
+  fishGapPx: 8,
+  fishCount: 5,
+  rowWidthPx: 5 * 96 + 4 * 8,
+  verticalOffsetPx: 76,
+} as const;
+
+/**
  * Liefert die kohorten-spezifische Child-ANT-Konfiguration:
  * - 6 Jahre: `targetMaxMs = 1700 ms`, `totalTrialMs = 4050 ms` (Rueda 2004)
  * - 4 Jahre: `targetMaxMs = 2500 ms`, `totalTrialMs = 4850 ms` (Rueda 2005)

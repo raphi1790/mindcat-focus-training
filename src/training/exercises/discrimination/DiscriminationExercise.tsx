@@ -138,19 +138,19 @@ export default function DiscriminationExercise({
       flash={flash}
       onExit={onCancel}
     >
-      <div className="mb-10 flex items-center justify-center" style={{ minHeight: 140 }}>
+      <div className="mb-8 lg:mb-10 flex items-center justify-center min-h-[140px] lg:min-h-[180px]">
         {(phase === 'study' || (phase === 'choose' && !hasDelay)) && trial && (
           <div data-testid="discrimination-template" className={phase === 'study' ? 'animate-pop' : undefined}>
-            <Portrait attrs={trial.template} size={130} />
+            <Portrait attrs={trial.template} className="w-[130px] h-[130px] lg:w-[165px] lg:h-[165px]" />
           </div>
         )}
         {(phase === 'delay' || (phase === 'choose' && hasDelay)) && (
-          <div className="text-7xl animate-pulse-soft">❓</div>
+          <div className="text-7xl lg:text-8xl animate-pulse-soft">❓</div>
         )}
       </div>
 
       {phase === 'choose' && trial && (
-        <div className="flex gap-6 flex-wrap justify-center max-w-3xl">
+        <div className="flex gap-6 lg:gap-8 flex-wrap justify-center max-w-3xl lg:max-w-5xl">
           {trial.candidates.map((attrs, i) => {
             const isSelected = i === selectedIndex;
             const isCorrect = i === trial.correctIndex;
@@ -172,7 +172,7 @@ export default function DiscriminationExercise({
 
             return (
               <div key={i} className={`p-2 rounded-2xl bg-white transition-all duration-150 ${ring} ${extra}`}>
-                <Portrait attrs={attrs} size={90} />
+                <Portrait attrs={attrs} className="w-[90px] h-[90px] sm:w-[104px] sm:h-[104px] lg:w-[120px] lg:h-[120px]" />
               </div>
             );
           })}
