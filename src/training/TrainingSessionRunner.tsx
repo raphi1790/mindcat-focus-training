@@ -28,6 +28,8 @@ import {
   SESSION_TARGET_DURATION_MS,
   buildSessionRotation,
   computeCarryOverLevels,
+  countPriorOccurrences,
+  deriveExerciseSeed,
   shouldContinueSession,
   updateCarryOverLevel,
   type CarryOverMap,
@@ -65,19 +67,6 @@ type RunnerState =
 
 function sessionSeedForDay(sessionDay: number): string {
   return `mindcat-v1:day${sessionDay}`;
-}
-
-/** Deterministischer Übungs-Seed; Wiederholungen im selben Tag erhalten `:r{k}`. */
-function deriveExerciseSeed(sessionSeed: string, exerciseId: ExerciseId, occurrence: number): string {
-  return occurrence === 0 ? `${sessionSeed}:${exerciseId}` : `${sessionSeed}:${exerciseId}:r${occurrence}`;
-}
-
-function countPriorOccurrences(queue: readonly ExerciseId[], index: number, exerciseId: ExerciseId): number {
-  let count = 0;
-  for (let i = 0; i < index; i++) {
-    if (queue[i] === exerciseId) count += 1;
-  }
-  return count;
 }
 
 function sumExerciseDurations(results: readonly ExerciseResult[]): number {

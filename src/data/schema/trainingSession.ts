@@ -58,6 +58,51 @@ export const exerciseProgressStateSchema = z.object({
 });
 export type ExerciseProgressStateShape = z.infer<typeof exerciseProgressStateSchema>;
 
+/** Optionales ISO-Kalenderdatum (`YYYY-MM-DD`) für simulierte 5-Tages-Durchläufe. */
+export const simulatedDayDateSchema = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Format YYYY-MM-DD');
+
+/** Dekodierter 2D-Pfadpunkt `[x, y]` in Prozent (`0..100`) für das UI-Replay. */
+export type PathPoint = [number, number];
+
+/**
+ * Firestore-kompatibles flaches 2D-Pfad-Array `[x0, y0, x1, y1, ...]`
+ * (gerade Länge, Werte `0..100`, max. 40 Punkte = 80 Zahlen — keine
+ * verschachtelten Arrays, da Firestore diese ablehnt).
+ */
+export const flatPathSchema = z
+  .array(z.number().min(0).max(100))
+  .max(80)
+  .refine((arr) => arr.length % 2 === 0, 'Pfad-Array muss gerade Länge haben ([x0, y0, ...])');
+
+/** Validiert optionale Pfad-Felder (`catPath`, `targetPath`, `catXPath`, `durationMs`) in `rawEvents`. */
+export const rawEventPathFieldsSchema = z.object({
+  catPath: flatPathSchema.optional(),
+  targetPath: flatPathSchema.optional(),
+  catXPath: z.array(z.number().min(0).max(100)).max(40).optional(),
+  durationMs: z.number().nonnegative().optional(),
+});
+
+function refineRawEventPaths(
+  rawEvents: Record<string, unknown>[] | undefined,
+  ctx: z.RefinementCtx,
+): void {
+  if (!rawEvents) return;
+  for (let i = 0; i < rawEvents.length; i++) {
+    const parsed = rawEventPathFieldsSchema.safeParse(rawEvents[i]);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['rawEvents', i, ...issue.path],
+          message: issue.message,
+        });
+      }
+    }
+  }
+}
+
 export const exerciseResultSchema = z.object({
   exerciseId: exerciseIdSchema,
   levelsCompleted: z.number().int().nonnegative(),
@@ -72,7 +117,7 @@ export const exerciseResultSchema = z.object({
   perLevel: z.array(perLevelStatsSchema),
   /** Optionales Detail-Log für Feinanalysen (Struktur übungsspezifisch). */
   rawEvents: z.array(z.record(z.string(), z.unknown())).optional(),
-});
+}).superRefine((val, ctx) => refineRawEventPaths(val.rawEvents, ctx));
 export type ExerciseResult = z.infer<typeof exerciseResultSchema>;
 
 /**
@@ -114,6 +159,8 @@ export const trainingSessionInputSchema = z.object({
   ageGroupAtTest: ageGroupSchema,
   /** Seed der Sitzung (Reproduzierbarkeit der Übungs-Zufallsanteile). */
   rngSeed: z.string().min(1),
+  /** Optionales simuliertes Kalenderdatum (`YYYY-MM-DD`) für Demo-/Pilotläufe. */
+  simulatedDayDate: simulatedDayDateSchema.optional(),
   exercises: z.array(exerciseResultSchema),
 });
 export type TrainingSessionInput = z.input<typeof trainingSessionInputSchema>;

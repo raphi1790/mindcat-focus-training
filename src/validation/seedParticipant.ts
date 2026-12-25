@@ -8,7 +8,7 @@ import {
   simulateAssessment,
   type SimulatedAssessment,
 } from './participantModel';
-import { simulateTrainingProgram } from './trainingModel';
+import { formatIsoDate, simulateTrainingProgram } from './trainingModel';
 import { createChild } from '../data/firestore/childrenRepo';
 import { addAssessment } from '../data/firestore/assessmentsRepo';
 import {
@@ -26,6 +26,7 @@ export interface SeedParticipantOptions {
   days?: number;
   withPost?: boolean;
   seed?: string;
+  startDate?: Date;
 }
 
 export interface ParticipantScores {
@@ -40,7 +41,7 @@ export interface SeedParticipantResult {
   childId: string;
   displayName: string;
   ageGroup: AgeGroup;
-  studyGroup: StudyGroup;
+  studyGroup?: StudyGroup;
   baselineId: string;
   baselineScores: ParticipantScores;
   sessionIds: string[];
@@ -52,11 +53,13 @@ function buildAssessmentInput(
   phase: 'baseline' | 'post',
   ageGroup: AgeGroup,
   sim: SimulatedAssessment,
+  simulatedDayDate: string,
 ): AssessmentInput {
   return {
     phase,
     ageGroupAtTest: ageGroup,
     rngSeed: sim.rngSeed,
+    simulatedDayDate,
     config: sim.config,
     scores: sim.scoring.scores,
     quality: sim.scoring.quality,
@@ -84,15 +87,19 @@ export async function seedParticipant(
 
   const displayName =
     options.displayName?.trim() || (ageGroup === 6 ? 'Mila (Pilot 6J)' : 'Leo (Pilot 4J)');
-  const studyGroup: StudyGroup = options.studyGroup ?? 'trained';
+  const studyGroup: StudyGroup | undefined =
+    'studyGroup' in options ? options.studyGroup : 'trained';
   const withPost = options.withPost !== undefined ? options.withPost : days === 5;
   const seed = options.seed || `seed-${Date.now()}`;
+  const startDate = options.startDate ?? new Date(Date.now() - 6 * 86_400_000);
+  const baselineDate = formatIsoDate(startDate);
+  const postDate = formatIsoDate(new Date(startDate.getTime() + 6 * 86_400_000));
 
   // 1. Kind in Firestore anlegen
   const childId = await createChild(options.uid, {
     displayName,
     ageGroup,
-    studyGroup,
+    ...(studyGroup ? { studyGroup } : {}),
     sex: options.sex,
     birthMonth: options.birthMonth,
   });
@@ -101,7 +108,7 @@ export async function seedParticipant(
 
   // 2. Baseline Child ANT simulieren und speichern
   const baselineSim = simulateAssessment(`${seed}:baseline`, presets.baseline, ageGroup);
-  const baselineInput = buildAssessmentInput('baseline', ageGroup, baselineSim);
+  const baselineInput = buildAssessmentInput('baseline', ageGroup, baselineSim, baselineDate);
   const baselineId = await addAssessment(options.uid, childId, baselineInput);
 
   const baselineScores: ParticipantScores = {
@@ -115,7 +122,12 @@ export async function seedParticipant(
   // 3. Trainingstage simulieren und speichern
   const sessionIds: string[] = [];
   if (days > 0) {
-    const trainingProgram = simulateTrainingProgram(ageGroup, `${seed}:training`);
+    const trainingProgram = simulateTrainingProgram(
+      ageGroup,
+      `${seed}:training`,
+      undefined,
+      startDate,
+    );
     const sessionsToRun = trainingProgram.slice(0, days);
 
     for (const day of sessionsToRun) {
@@ -131,7 +143,7 @@ export async function seedParticipant(
 
   if (withPost) {
     const postSim = simulateAssessment(`${seed}:post`, presets.post, ageGroup);
-    const postInput = buildAssessmentInput('post', ageGroup, postSim);
+    const postInput = buildAssessmentInput('post', ageGroup, postSim, postDate);
     postId = await addAssessment(options.uid, childId, postInput);
 
     postScores = {

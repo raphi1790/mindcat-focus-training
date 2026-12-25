@@ -75,6 +75,8 @@ describe('seedParticipant — CLI Participant Seeder', () => {
     expect(() => assessmentInputSchema.parse(postPayload)).not.toThrow();
     expect(baselinePayload.phase).toBe('baseline');
     expect(postPayload.phase).toBe('post');
+    expect(baselinePayload.simulatedDayDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(postPayload.simulatedDayDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(baselinePayload.rawTrials).toHaveLength(144);
     expect(postPayload.rawTrials).toHaveLength(144);
 
@@ -84,11 +86,30 @@ describe('seedParticipant — CLI Participant Seeder', () => {
     // Prüfe 5 Trainingstage
     expect(mockStartTrainingSession).toHaveBeenCalledTimes(5);
     expect(mockCompleteTrainingSession).toHaveBeenCalledTimes(5);
+    const dayDates = new Set<string>();
     for (let i = 0; i < 5; i++) {
       const sessionInput = mockStartTrainingSession.mock.calls[i]?.[2];
       expect(() => trainingSessionInputSchema.parse(sessionInput)).not.toThrow();
       expect(sessionInput.sessionDay).toBe(i + 1);
+      expect(sessionInput.simulatedDayDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      dayDates.add(sessionInput.simulatedDayDate);
     }
+    expect(dayDates.size).toBe(5);
+  });
+
+  it('erhält explizites studyGroup: undefined für Demo-Kinder', async () => {
+    const result = await seedParticipant({
+      uid: 'supervisor-1',
+      ageGroup: 6,
+      studyGroup: undefined,
+      days: 1,
+      withPost: false,
+      seed: 'demo-seed',
+    });
+
+    expect(result.studyGroup).toBeUndefined();
+    const childPayload = mockCreateChild.mock.calls[0]?.[1];
+    expect(childPayload).not.toHaveProperty('studyGroup');
   });
 
   it('unterstützt für 4-Jährige Teil-Training (z.B. 2 Tage ohne Post-Assessment)', async () => {
