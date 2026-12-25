@@ -6,6 +6,7 @@ import { getExerciseSetForAge } from '../data/exerciseSet';
 import { isStudyMode, type NextStep } from '../data/progress';
 import type { AssessmentPhase } from '../data/schema';
 import { buildTrainingPlan } from '../training/scheduler';
+import StudyInfoPage from '../study/StudyInfoPage';
 import ActiveModuleOverlay, { type ActiveModuleView } from './ActiveModuleOverlay';
 import DashboardSidebar, { type DashboardTab } from './DashboardSidebar';
 import ProgressTab from './ProgressTab';
@@ -19,7 +20,23 @@ const TAB_HEADINGS: Record<DashboardTab, string> = {
   TRAINING_PLAN: 'Trainings-Programm',
   TESTS: 'Einzeltests & Freies Üben',
   PROGRESS: 'Fortschritt',
+  STUDY_INFO: 'Studie & Ziel',
 };
+
+function getTabSubtitle(activeTab: DashboardTab, childName: string, studyMode: boolean): string {
+  switch (activeTab) {
+    case 'TRAINING_PLAN':
+      return `Programm für ${childName}.`;
+    case 'PROGRESS':
+      return `Studienablauf von ${childName}.`;
+    case 'STUDY_INFO':
+      return 'Wissenschaftliche Grundlage nach Rueda et al. (2005) & die 3 Aufmerksamkeitsnetzwerke.';
+    case 'TESTS':
+      return studyMode
+        ? 'Im Studien-Modus zum Schutz des Protokolls gesperrt.'
+        : 'Führe Einzeltests oder Übungen frei durch.';
+  }
+}
 
 function moduleForStep(nextStep: NextStep): ActiveModuleView | null {
   switch (nextStep) {
@@ -105,14 +122,7 @@ export default function DashboardShell() {
     );
   }
 
-  const tabSubtitle =
-    activeTab === 'TRAINING_PLAN'
-      ? `Programm für ${activeChild.displayName}.`
-      : activeTab === 'PROGRESS'
-        ? `Studienablauf von ${activeChild.displayName}.`
-        : studyMode
-          ? 'Im Studien-Modus zum Schutz des Protokolls gesperrt.'
-          : 'Führe Einzeltests oder Übungen frei durch.';
+  const tabSubtitle = getTabSubtitle(activeTab, activeChild.displayName, studyMode);
 
   return (
     <div className="flex h-screen w-full bg-slate-50 text-slate-800">
@@ -163,6 +173,7 @@ export default function DashboardShell() {
             onReset={refreshProgress}
           />
         )}
+        {activeTab === 'STUDY_INFO' && <StudyInfoPage embedded />}
       </main>
     </div>
   );
