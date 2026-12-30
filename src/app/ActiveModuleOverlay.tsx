@@ -53,6 +53,11 @@ export default function ActiveModuleOverlay({
   onFinished,
 }: ActiveModuleOverlayProps) {
   const handleClose = () => void standalone.flushPendingAndReset();
+  const rawBudget = import.meta.env.VITE_SESSION_TARGET_DURATION_MS;
+  const sessionTargetDurationMs =
+    rawBudget && Number.isFinite(Number(rawBudget)) && Number(rawBudget) > 0
+      ? Number(rawBudget)
+      : undefined;
 
   return (
     <div className="fixed inset-0 bg-white z-50 overflow-hidden">
@@ -75,6 +80,7 @@ export default function ActiveModuleOverlay({
               ageGroup={child.ageGroup}
               sessionDay={sessionDay}
               exerciseIds={dayExercises}
+              targetDurationMs={sessionTargetDurationMs}
               onFinished={onFinished}
               onCancel={handleClose}
             />

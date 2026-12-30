@@ -45,3 +45,6 @@ ui-debug.log
 .agents/
 .claude/
 .firebase/
+
+# Generated QA Walkthrough Videos
+artifacts/
