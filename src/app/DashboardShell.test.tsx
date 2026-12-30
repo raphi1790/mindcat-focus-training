@@ -301,7 +301,10 @@ describe('DashboardShell — Dual-Modus & Deutsche UI (Issue #71)', () => {
     fireEvent.click(studyTab);
 
     expect(studyTab.getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('heading', { level: 2, name: 'Studie & Ziel' })).toBeDefined();
+    const heading = screen.getByRole('heading', { level: 2, name: 'Studie & Ziel' });
+    expect(heading).toBeDefined();
+    expect(heading.closest('header')?.className).toContain('mx-auto');
+    expect(heading.closest('header')?.className).toContain('max-w-5xl');
     expect(screen.getByRole('heading', { level: 4, name: 'Alerting' })).toBeDefined();
     expect(screen.getByRole('heading', { level: 4, name: 'Kohorte 4-Jährige' })).toBeDefined();
     expect(screen.getByRole('heading', { level: 4, name: 'Wissenschaftliche Quellen' })).toBeDefined();
@@ -311,5 +314,17 @@ describe('DashboardShell — Dual-Modus & Deutsche UI (Issue #71)', () => {
     expect(screen.getByRole('img', { name: /5-Tage-Studienablauf/i })).toBeDefined();
     expect(screen.getByRole('img', { name: /Normative Referenzbereiche nach Rueda/i })).toBeDefined();
     expect(screen.queryByRole('button', { name: /Zurück zur Anmeldung/i })).toBeNull();
+
+    const links = screen.getAllByRole('link');
+    expect(links.map((el) => el.getAttribute('href'))).toEqual(
+      expect.arrayContaining([
+        'https://doi.org/10.1073/pnas.0506897102',
+        'https://doi.org/10.1016/j.neuropsychologia.2003.12.012',
+      ]),
+    );
+    for (const link of links) {
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    }
   });
 });

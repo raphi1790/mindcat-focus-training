@@ -175,7 +175,7 @@ export default function StudyInfoPage({
   );
 
   if (embedded) {
-    return <div className="max-w-5xl">{content}</div>;
+    return <div className="mx-auto max-w-5xl">{content}</div>;
   }
 
   return (

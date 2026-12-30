@@ -154,7 +154,7 @@ export default function DashboardShell() {
       />
 
       <main className="flex-1 overflow-auto p-12 relative">
-        <header className="mb-12">
+        <header className={activeTab === 'STUDY_INFO' ? 'mx-auto max-w-5xl mb-12' : 'mb-12'}>
           <h2 className="text-4xl font-bold text-slate-800">{TAB_HEADINGS[activeTab]}</h2>
           <p className="text-slate-500 mt-2 text-lg">{tabSubtitle}</p>
         </header>

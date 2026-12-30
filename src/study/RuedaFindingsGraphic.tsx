@@ -163,11 +163,35 @@ export default function RuedaFindingsGraphic({
                 Training, maturation, and genetic influences on the development of executive
                 attention. <em>Proceedings of the National Academy of Sciences (PNAS)</em>,
                 102(41), 14931–14936.
+                <div className="mt-1">
+                  <a
+                    href="https://doi.org/10.1073/pnas.0506897102"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-purple-700 underline decoration-purple-300 underline-offset-2 hover:text-purple-900 hover:decoration-purple-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded"
+                  >
+                    DOI: 10.1073/pnas.0506897102
+                    <span aria-hidden="true">↗</span>
+                    <span className="sr-only"> (öffnet in neuem Tab)</span>
+                  </a>
+                </div>
               </li>
               <li>
                 <strong>Rueda, M. R., Fan, J., McCandliss, B. D., Halparin, J. D., Gruber, D. B., Lercari, L. P., &amp; Posner, M. I. (2004).</strong>{' '}
                 Development of attentional networks in childhood. <em>Neuropsychologia</em>,
                 42(8), 1029–1040.
+                <div className="mt-1">
+                  <a
+                    href="https://doi.org/10.1016/j.neuropsychologia.2003.12.012"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-purple-700 underline decoration-purple-300 underline-offset-2 hover:text-purple-900 hover:decoration-purple-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded"
+                  >
+                    DOI: 10.1016/j.neuropsychologia.2003.12.012
+                    <span aria-hidden="true">↗</span>
+                    <span className="sr-only"> (öffnet in neuem Tab)</span>
+                  </a>
+                </div>
               </li>
             </ol>
           </div>
