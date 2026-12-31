@@ -49,9 +49,33 @@ npm run typecheck    # TypeScript-Typprüfung (tsc --noEmit)
 npm run lint         # ESLint prüfen
 npm test             # Vitest Unit- & Integrationstests
 npm run pilot        # Längsschnitt-Pilottest (5-Tage-Simulation 4J/6J)
-npm run test:rules   # Firestore Security Rules Tests (Emulator)
-npm run test:e2e     # E2E-Lifecycle-Tests (Emulator)
+npm run test:rules       # Firestore Security Rules Tests (Emulator)
+npm run test:e2e         # E2E-Lifecycle-Tests (Emulator)
+npm run record:walkthrough # Live-Trainingsdurchlauf als Video aufzeichnen (Emulator)
 ```
+
+---
+
+## Walkthrough-Video (Live-Trainingsdurchlauf)
+
+Ein aufgezeichneter Echtlauf von Trainingstag 1 (6-Jahre-Kohorte: Dashboard → Einführungskarten → Live-Gameplay mit Levelwechseln & Fehler-Feedback → Belohnungsbildschirme) liegt inklusive Zeitstempel-Übersicht im Repository:
+
+- **Video:** [docs/walkthrough/walkthrough-day1.webm](docs/walkthrough/walkthrough-day1.webm) *(am besten in Chrome/Firefox/VLC öffnen)*
+- **Kapitel- & Fehlerprotokoll:** [docs/walkthrough/walkthrough-day1.md](docs/walkthrough/walkthrough-day1.md)
+
+### Eigenen Walkthrough aufzeichnen
+
+Das Skript startet lokale Firebase Auth- & Firestore-Emulatoren, legt eine Demo-Probandin mit abgeschlossenem Baseline-ANT an, spielt Tag 1 automatisiert über echte Tastatureingaben im headless Browser durch und speichert das komprimierte Video samt Kapitel-Protokoll unter `docs/walkthrough/`.
+
+```bash
+# Einmalig: Playwright-FFmpeg-Binary für Video-Aufzeichnung installieren
+npx playwright-core install ffmpeg
+
+# Live-Durchlauf aufzeichnen (benötigt lokalen Chrome/Chromium + Firebase CLI + Java)
+npm run record:walkthrough
+```
+
+Optional lassen sich Zeitbudget und Ausgabeverzeichnis direkt an das Skript übergeben (z. B. `firebase emulators:exec --only auth,firestore "tsx scripts/record-walkthrough.ts --budget-ms 120000 --out-dir docs/walkthrough"`).
 
 ---
 

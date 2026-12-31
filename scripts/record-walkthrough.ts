@@ -399,11 +399,31 @@ async function runWalkthrough(page: Page, startMs: number): Promise<Chapter[]> {
   return chapters;
 }
 
+function resolvePlaywrightFfmpeg(): string | undefined {
+  const cacheDirs = [
+    path.join(os.homedir(), 'Library/Caches/ms-playwright'),
+    path.join(os.homedir(), '.cache/ms-playwright'),
+  ];
+  for (const cacheDir of cacheDirs) {
+    if (!fs.existsSync(cacheDir)) continue;
+    const entries = fs.readdirSync(cacheDir).filter((d) => d.startsWith('ffmpeg-')).sort().reverse();
+    for (const entry of entries) {
+      const candidates = [
+        path.join(cacheDir, entry, 'ffmpeg-mac'),
+        path.join(cacheDir, entry, 'ffmpeg-linux'),
+      ];
+      const match = candidates.find((c) => fs.existsSync(c));
+      if (match) return match;
+    }
+  }
+  return undefined;
+}
+
 function finalizeVideo(webmPath: string, outDir: string): string {
   fs.mkdirSync(outDir, { recursive: true });
   const mp4Path = path.join(outDir, 'walkthrough-day1.mp4');
   const ffmpegBin = fs.existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg';
-  const ffmpegCheck = spawnSync(
+  const mp4Run = spawnSync(
     ffmpegBin,
     [
       '-y',
@@ -423,20 +443,31 @@ function finalizeVideo(webmPath: string, outDir: string): string {
     ],
     { encoding: 'utf8' },
   );
-  if (ffmpegCheck.status === 0 && fs.existsSync(mp4Path)) {
+  if (mp4Run.status === 0 && fs.existsSync(mp4Path)) {
     return mp4Path;
   }
-  console.warn(`⚠️ ffmpeg-Konvertierung fehlgeschlagen, nutze .webm: ${ffmpegCheck.stderr?.slice(0, 200) ?? ''}`);
-  const fallbackWebm = path.join(outDir, 'walkthrough-day1.webm');
-  fs.copyFileSync(webmPath, fallbackWebm);
-  return fallbackWebm;
+
+  const outWebm = path.join(outDir, 'walkthrough-day1.webm');
+  const pwFfmpeg = resolvePlaywrightFfmpeg();
+  if (pwFfmpeg) {
+    const vp9Run = spawnSync(
+      pwFfmpeg,
+      ['-y', '-i', webmPath, '-c:v', 'libvpx-vp9', '-crf', '38', '-b:v', '0', '-deadline', 'good', '-cpu-used', '4', '-r', '15', '-an', outWebm],
+      { encoding: 'utf8' },
+    );
+    if (vp9Run.status === 0 && fs.existsSync(outWebm)) {
+      return outWebm;
+    }
+  }
+  fs.copyFileSync(webmPath, outWebm);
+  return outWebm;
 }
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       'budget-ms': { type: 'string', default: String(DEFAULT_BUDGET_MS) },
-      'out-dir': { type: 'string', default: 'artifacts' },
+      'out-dir': { type: 'string', default: 'docs/walkthrough' },
     },
   });
   const budgetMs = Number(values['budget-ms']) || DEFAULT_BUDGET_MS;
